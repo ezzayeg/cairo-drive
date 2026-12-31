@@ -1,0 +1,614 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { buildCity, PITCH, ROAD_W, GRID, CITY_HALF, STAGES, gateWorldPos, makeGate } from './city.js';
+import { createCar, Vehicle, applyVehicleToModel } from './car.js';
+
+/* ============================================================
+   درايف كايرو — 3D city driving game
+   ============================================================ */
+const $ = (s)=>document.querySelector(s);
+const $$ = (s)=>Array.from(document.querySelectorAll(s));
+const clamp = (v,a,b)=>v<a?a:(v>b?b:v);
+const lerp = (a,b,t)=>a+(b-a)*t;
+
+/* ---------------- renderer ---------------- */
+const canvas = $('#gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreference:'high-performance', alpha:false});
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+let DPR = Math.min(window.devicePixelRatio||1, 1.8);
+renderer.setPixelRatio(DPR);
+renderer.setSize(innerWidth, innerHeight, false);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 1400);
+
+/* ---------------- sky + environment ---------------- */
+function skyTexture(){
+  const c = document.createElement('canvas'); c.width=1024; c.height=512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0,0,0,512);
+  grad.addColorStop(0.00,'#0d1730');
+  grad.addColorStop(0.34,'#2a3c66');
+  grad.addColorStop(0.52,'#6b7fa8');
+  grad.addColorStop(0.63,'#d9a173');
+  grad.addColorStop(0.70,'#ffc487');
+  grad.addColorStop(0.76,'#ffd9a6');
+  grad.addColorStop(1.00,'#2a2018');
+  g.fillStyle=grad; g.fillRect(0,0,1024,512);
+  // sun glow
+  const sunX=1024*0.62, sunY=512*0.665;
+  const sg=g.createRadialGradient(sunX,sunY,0,sunX,sunY,300);
+  sg.addColorStop(0,'rgba(255,246,220,1)');
+  sg.addColorStop(0.10,'rgba(255,226,170,0.85)');
+  sg.addColorStop(0.35,'rgba(255,190,120,0.35)');
+  sg.addColorStop(1,'rgba(255,170,90,0)');
+  g.fillStyle=sg; g.beginPath(); g.arc(sunX,sunY,300,0,7); g.fill();
+  // soft clouds
+  for(let i=0;i<40;i++){
+    const x=Math.random()*1024, y=60+Math.random()*200, w=80+Math.random()*220, h=10+Math.random()*26;
+    g.fillStyle='rgba(255,220,200,'+(0.02+Math.random()*0.05)+')';
+    g.beginPath(); g.ellipse(x,y,w,h,0,0,7); g.fill();
+  }
+  const t=new THREE.CanvasTexture(c);
+  t.mapping=THREE.EquirectangularReflectionMapping;
+  t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+const sky = skyTexture();
+scene.background = sky;
+scene.fog = new THREE.Fog(0xc08e63, 120, 520);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+const envRT = pmrem.fromEquirectangular(sky);
+scene.environment = envRT.texture;
+
+/* ---------------- lights ---------------- */
+const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffd0a0, 2.4);
+sun.position.set(-120, 70, 150);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x6688ff, 0.5);
+fill.position.set(80, 40, -120);
+scene.add(fill);
+
+// low sun glow sitting down the main street, like the reference footage
+{
+  const c=document.createElement('canvas'); c.width=c.height=256;
+  const g=c.getContext('2d');
+  const gr=g.createRadialGradient(128,128,0,128,128,128);
+  gr.addColorStop(0,'rgba(255,246,214,1)'); gr.addColorStop(.12,'rgba(255,214,150,.9)');
+  gr.addColorStop(.38,'rgba(255,170,90,.42)'); gr.addColorStop(1,'rgba(255,140,60,0)');
+  g.fillStyle=gr; g.fillRect(0,0,256,256);
+  const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace;
+  const sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:.95}));
+  sunSpr.scale.set(420,420,1); sunSpr.position.set(-40,42,-640);
+  scene.add(sunSpr);
+}
+
+/* ---------------- world ---------------- */
+const city = buildCity(scene);
+const carModel = createCar({color:0xc21020});
+scene.add(carModel.root);
+const veh = new Vehicle();
+
+/* ---------------- gates ---------------- */
+const gateGroups = [];
+for(const st of STAGES){
+  const list=[];
+  for(let i=0;i<st.gates.length;i++){
+    const g = makeGate();
+    const p = gateWorldPos(st.gates[i]);
+    const prev = st.gates[Math.max(0,i-1)];
+    const dir = new THREE.Vector3(p.x-prev[0]*PITCH, 0, p.z-prev[1]*PITCH);
+    g.position.copy(p);
+    if(i>0) g.rotation.y = Math.atan2(dir.x, dir.z);
+    g.visible=false;
+    scene.add(g); list.push(g);
+  }
+  gateGroups.push(list);
+}
+
+/* ---------------- input ---------------- */
+const input = {steer:0, throttle:0, brake:0, handbrake:false};
+let forcedInput = null;   // test hook
+const keys = {};
+let touchSteer = 0, touchActive=false;
+let gyroOn=false, gyroSteer=0, gyroZero=null;
+
+addEventListener('keydown', e=>{
+  keys[e.code]=true;
+  if(e.code==='Space') e.preventDefault();
+  if(e.code==='KeyC') cycleCamera();
+  if(e.code==='KeyP'||e.code==='Escape') togglePause();
+  if(e.code==='KeyM') toggleSound();
+});
+addEventListener('keyup', e=>{ keys[e.code]=false; });
+
+function readKeys(){
+  let s=0, t=0, b=0, hb=false;
+  if(keys['ArrowLeft']||keys['KeyA']) s-=1;
+  if(keys['ArrowRight']||keys['KeyD']) s+=1;
+  if(keys['ArrowUp']||keys['KeyW']) t+=1;
+  if(keys['ArrowDown']||keys['KeyS']) b+=1;
+  if(keys['Space']) hb=true;
+  return {s,t,b,hb};
+}
+
+/* touch steering */
+const steerZone=$('#steerZone'), knob=$('#steerKnob');
+let steerStartX=0, steerId=null;
+steerZone.addEventListener('pointerdown', e=>{
+  steerId=e.pointerId; steerStartX=e.clientX; touchActive=true;
+  steerZone.setPointerCapture(e.pointerId);
+});
+steerZone.addEventListener('pointermove', e=>{
+  if(e.pointerId!==steerId) return;
+  const w = steerZone.clientWidth;
+  const dx = e.clientX - steerStartX;
+  touchSteer = clamp(dx/(w*0.34), -1, 1);
+  knob.style.transform = `translateX(calc(-50% + ${touchSteer*w*0.3}px))`;
+});
+function endSteer(e){ if(e.pointerId!==steerId) return; steerId=null; touchActive=false; touchSteer=0; knob.style.transform='translateX(-50%)'; }
+steerZone.addEventListener('pointerup', endSteer);
+steerZone.addEventListener('pointercancel', endSteer);
+
+function pedal(el, on, off){
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); el.classList.add('on'); on(); });
+  const end=()=>{ el.classList.remove('on'); off(); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('pointerleave', end);
+}
+let padGas=false, padBrake=false, padHb=false;
+pedal($('#pedGas'), ()=>padGas=true, ()=>padGas=false);
+pedal($('#pedBrake'), ()=>padBrake=true, ()=>padBrake=false);
+pedal($('#pedHb'), ()=>padHb=true, ()=>padHb=false);
+
+/* gyroscope */
+function onOrient(e){
+  if(e.gamma===null) return;
+  if(gyroZero===null) gyroZero = e.gamma;
+  gyroSteer = clamp((e.gamma-gyroZero)/22, -1, 1);
+}
+async function toggleGyro(){
+  const btn=$('#btnGyro');
+  if(gyroOn){ gyroOn=false; removeEventListener('deviceorientation', onOrient); btn.classList.remove('on'); toast('الجيروسكوب اتقفل'); return; }
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined' && DeviceOrientationEvent.requestPermission){
+      const r = await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted'){ toast('مش مسموح بالجيروسكوب'); return; }
+    }
+    gyroZero=null; addEventListener('deviceorientation', onOrient);
+    gyroOn=true; btn.classList.add('on'); toast('الجيروسكوب شغال — لف الموبايل');
+  }catch(err){ toast('الجيروسكوب مش متاح'); }
+}
+$('#btnGyro').addEventListener('click', toggleGyro);
+
+/* ---------------- camera modes ---------------- */
+let camMode = 0;
+const CAM_MODES = [
+  {name:'مطاردة', dist:8.4, height:3.35, look:2.5, fov:62},
+  {name:'قريبة',  dist:5.2, height:2.05, look:3.2, fov:68},
+  {name:'عالية',  dist:11,  height:7.6,  look:1.2, fov:58},
+];
+function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
+$('#btnCam').addEventListener('click', cycleCamera);
+
+/* ---------------- audio (engine) ---------------- */
+let actx=null, engGain=null, osc1=null, osc2=null, soundOn=true;
+function initAudio(){
+  if(actx) return;
+  try{
+    actx = new (window.AudioContext||window.webkitAudioContext)();
+    engGain = actx.createGain(); engGain.gain.value = 0.0; engGain.connect(actx.destination);
+    const filt = actx.createBiquadFilter(); filt.type='lowpass'; filt.frequency.value=900; filt.connect(engGain);
+    osc1 = actx.createOscillator(); osc1.type='sawtooth'; osc1.frequency.value=60; osc1.connect(filt);
+    osc2 = actx.createOscillator(); osc2.type='square'; osc2.frequency.value=90;
+    const g2 = actx.createGain(); g2.gain.value=0.25; osc2.connect(g2); g2.connect(filt);
+    osc1.start(); osc2.start();
+  }catch(e){ actx=null; }
+}
+function toggleSound(){ soundOn=!soundOn; if(engGain) engGain.gain.value=0; toast(soundOn?'الصوت شغال':'الصوت مقفول'); }
+function updateAudio(){
+  if(!actx || !soundOn) return;
+  const s = Math.abs(veh.vLong);
+  const f = 48 + s*5.2 + (input.throttle>0?18:0);
+  osc1.frequency.setTargetAtTime(f, actx.currentTime, 0.08);
+  osc2.frequency.setTargetAtTime(f*1.51, actx.currentTime, 0.08);
+  const vol = running ? clamp(0.03 + s*0.0016 + input.throttle*0.02, 0, 0.075) : 0;
+  engGain.gain.setTargetAtTime(vol, actx.currentTime, 0.12);
+}
+
+/* ---------------- motion blur overlay ---------------- */
+const fx = document.createElement('canvas');
+fx.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;opacity:0;transition:opacity .12s linear;mix-blend-mode:screen';
+document.body.appendChild(fx);
+function drawFx(){
+  const w = fx.width = Math.min(innerWidth,900), h = fx.height = Math.min(innerHeight,1600);
+  const g = fx.getContext('2d');
+  g.clearRect(0,0,w,h);
+  const cx=w/2, cy=h*0.52;
+  for(let i=0;i<90;i++){
+    const a = Math.random()*Math.PI*2;
+    const r0 = Math.max(w,h)*(0.22+Math.random()*0.25);
+    const len = Math.max(w,h)*(0.10+Math.random()*0.30);
+    const x0=cx+Math.cos(a)*r0, y0=cy+Math.sin(a)*r0*0.8;
+    const x1=cx+Math.cos(a)*(r0+len), y1=cy+Math.sin(a)*(r0+len)*0.8;
+    const grad=g.createLinearGradient(x0,y0,x1,y1);
+    grad.addColorStop(0,'rgba(255,255,255,0)');
+    grad.addColorStop(0.5,'rgba(255,255,255,'+(0.05+Math.random()*0.10)+')');
+    grad.addColorStop(1,'rgba(255,255,255,0)');
+    g.strokeStyle=grad; g.lineWidth=1+Math.random()*2.2;
+    g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke();
+  }
+}
+
+/* ---------------- UI helpers ---------------- */
+const screens = ['menu','stages','help','best','result','pause'];
+function show(id){
+  for(const s of screens) $('#'+s).classList.toggle('hidden', s!==id);
+  $('#hud').classList.toggle('hidden', !(id===null||id==='hud'));
+}
+let toastTimer=null;
+function toast(msg, ms=1600){
+  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'), ms);
+}
+
+/* ---------------- game state ---------------- */
+const LS_BEST = 'cairo_drive_best_v1';
+const LS_TOP  = 'cairo_drive_top_v1';
+let bests = JSON.parse(localStorage.getItem(LS_BEST)||'{}');
+let topSpeed = Number(localStorage.getItem(LS_TOP)||0);
+
+let mode='menu';          // menu | race | free
+let running=false;        // timer running
+let paused=false;
+let stageIndex=0;
+let activeGate=0;
+let raceTime=0, countdown=0, runTopSpeed=0, distance=0;
+let gates=[];
+
+function fmt(t){
+  if(!isFinite(t)) return '—';
+  const m=Math.floor(t/60), s=t-m*60;
+  return m+':'+(s<10?'0':'')+s.toFixed(2);
+}
+
+/* stage list UI */
+function buildStageList(){
+  const wrap=$('#stageList'); wrap.innerHTML='';
+  STAGES.forEach((st,i)=>{
+    const b=document.createElement('div'); b.className='stage';
+    const best = bests[st.id];
+    b.innerHTML = `<div class="n">${st.id}</div>
+      <div class="t"><b>${st.name}</b><span>${st.desc}</span></div>
+      <div class="best">${best?fmt(best):'—'}</div>`;
+    b.addEventListener('click', ()=>startRace(i));
+    wrap.appendChild(b);
+  });
+}
+function buildBestList(){
+  const w=$('#bestList'); w.innerHTML='';
+  STAGES.forEach(st=>{
+    const best=bests[st.id];
+    w.insertAdjacentHTML('beforeend', `<div class="kv"><span>${st.id}. ${st.name}</span><b>${best?fmt(best):'لسه'}</b></div>`);
+  });
+  w.insertAdjacentHTML('beforeend', `<div class="kv"><span>أعلى سرعة (سواقة حرة)</span><b>${topSpeed?Math.round(topSpeed)+' كم/س':'—'}</b></div>`);
+}
+$('#resetBest').addEventListener('click', ()=>{
+  bests={}; topSpeed=0; localStorage.removeItem(LS_BEST); localStorage.removeItem(LS_TOP);
+  buildBestList(); buildStageList(); toast('الأرقام اتمسحت');
+});
+
+/* ---------------- start / stop ---------------- */
+function placeCarForStage(i){
+  const st=STAGES[i];
+  const p0=gateWorldPos(st.gates[0]), p1=gateWorldPos(st.gates[1]);
+  const dir=new THREE.Vector3().subVectors(p1,p0).normalize();
+  veh.reset(p0.x - dir.x*14, p0.z - dir.z*14, Math.atan2(dir.x, dir.z));
+  veh.vLong=0; veh.vLat=0;
+}
+function startRace(i){
+  initAudio();
+  stageIndex=i; mode='race'; paused=false; running=false;
+  raceTime=0; runTopSpeed=0; distance=0; activeGate=1; countdown=3.2;
+  // gates visibility
+  gateGroups.forEach((list,si)=>list.forEach(g=>g.visible = si===i));
+  gates = gateGroups[i];
+  gates.forEach((g,k)=>{ g.visible=true; paintGate(g,k===activeGate? 'next':'idle'); });
+  placeCarForStage(i);
+  show(null); $('#touch').classList.remove('hidden');
+  $('#hudBest').textContent = bests[STAGES[i].id] ? fmt(bests[STAGES[i].id]) : '—';
+  $('#cpInfo').textContent = `بوابة 1 من ${STAGES[i].gates.length-1}`;
+  $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
+  buildMinimapStatic();
+}
+function startFree(){
+  initAudio();
+  mode='free'; paused=false; running=true; raceTime=0; runTopSpeed=0; distance=0;
+  gateGroups.forEach(list=>list.forEach(g=>g.visible=false));
+  gates=[];
+  veh.reset(0, -PITCH*0.5, 0);
+  show(null); $('#touch').classList.remove('hidden');
+  $('#hudBest').textContent = topSpeed? Math.round(topSpeed)+' كم/س':'—';
+  $('#cpInfo').textContent='سواقة حرة — اعمل اللي انت عايزه';
+  $('#hintText').textContent='سواقة حرة — من غير وقت';
+  buildMinimapStatic();
+}
+function endRace(finished){
+  running=false;
+  $('#countdown').classList.remove('show');
+  if(mode==='race'){
+    const st=STAGES[stageIndex];
+    const best=bests[st.id];
+    const isNew = finished && (!best || raceTime<best);
+    if(isNew){ bests[st.id]=raceTime; localStorage.setItem(LS_BEST, JSON.stringify(bests)); }
+    $('#resTitle').textContent = finished?'خلصت! 🏁':'وقفت';
+    $('#resTime').textContent = fmt(raceTime);
+    $('#resBest').textContent = fmt(bests[st.id]);
+    $('#resSpeed').textContent = Math.round(runTopSpeed)+' كم/س';
+    $('#resNew').classList.toggle('hidden', !isNew);
+    $('#resNext').style.display = (stageIndex<STAGES.length-1)?'':'none';
+    buildStageList();
+    show('result');
+  }
+  $('#touch').classList.add('hidden');
+}
+function goMenu(){
+  $('#countdown').classList.remove('show');
+  mode='menu'; paused=false; running=false;
+  gateGroups.forEach(list=>list.forEach(g=>g.visible=false));
+  $('#touch').classList.add('hidden');
+  buildStageList(); buildBestList();
+  show('menu');
+  veh.reset(0,-PITCH*0.5,0);
+  camMode=0;
+}
+function togglePause(){
+  if(mode==='menu'||!$('#result').classList.contains('hidden')) return;
+  paused=!paused;
+  if(paused){ show('pause'); $('#touch').classList.add('hidden'); }
+  else { show(null); $('#touch').classList.remove('hidden'); }
+}
+
+/* menu wiring */
+$$('[data-go]').forEach(b=>b.addEventListener('click', ()=>{
+  const go=b.dataset.go;
+  if(go==='menu') goMenu();
+  else if(go==='race'){ buildStageList(); show('stages'); }
+  else if(go==='free'){ startFree(); }
+  else if(go==='help') show('help');
+  else if(go==='best'){ buildBestList(); show('best'); }
+}));
+$('#pauseResume').addEventListener('click', ()=>togglePause());
+$('#pauseRestart').addEventListener('click', ()=>{ if(mode==='race') startRace(stageIndex); else startFree(); });
+$('#btnPause').addEventListener('click', ()=>togglePause());
+$('#resRetry').addEventListener('click', ()=>startRace(stageIndex));
+$('#resNext').addEventListener('click', ()=>startRace(Math.min(stageIndex+1, STAGES.length-1)));
+
+/* ---------------- gate colours ---------------- */
+const C_IDLE=new THREE.Color(0x39435c), C_NEXT=new THREE.Color(0x3f7bff), C_DONE=new THREE.Color(0x2fbf6a);
+function paintGate(g,state){
+  const m=g.userData.mat, b=g.userData.beam;
+  if(state==='next'){ m.color.setHex(0x0a1a3a); m.emissive.copy(C_NEXT); m.emissiveIntensity=2.2; b.color.setHex(0x66aaff); b.opacity=0.22; }
+  else if(state==='done'){ m.color.setHex(0x0a2a18); m.emissive.copy(C_DONE); m.emissiveIntensity=1.1; b.color.setHex(0x55ff99); b.opacity=0.10; }
+  else { m.color.setHex(0x0b1020); m.emissive.copy(C_IDLE); m.emissiveIntensity=0.5; b.color.setHex(0x8899bb); b.opacity=0.05; }
+}
+
+/* ---------------- minimap ---------------- */
+const mini=$('#mini'), mctx=mini.getContext('2d');
+let mapBg=null;
+function buildMinimapStatic(){
+  const size=mini.width; const span=(CITY_HALF+60)*2;
+  const bg=document.createElement('canvas'); bg.width=bg.height=size;
+  const g=bg.getContext('2d');
+  g.clearRect(0,0,size,size);
+  g.fillStyle='rgba(10,14,26,0.55)'; g.fillRect(0,0,size,size);
+  const toPx=(v)=>size/2 + (v/span)*size;
+  // city blocks
+  g.fillStyle='rgba(60,80,120,0.22)';
+  for(let i=-GRID;i<GRID;i++) for(let j=-GRID;j<GRID;j++){
+    const x=toPx((i+0.5)*PITCH), z=toPx((j+0.5)*PITCH), half=(PITCH-ROAD_W)/2*size/span;
+    g.fillRect(x-half,z-half,half*2,half*2);
+  }
+  g.strokeStyle='rgba(185,205,245,0.55)'; g.lineWidth=Math.max(2, size/span*ROAD_W*0.75);
+  for(let i=-GRID;i<=GRID;i++){
+    g.beginPath(); g.moveTo(toPx(i*PITCH), 0); g.lineTo(toPx(i*PITCH), size); g.stroke();
+    g.beginPath(); g.moveTo(0, toPx(i*PITCH)); g.lineTo(size, toPx(i*PITCH)); g.stroke();
+  }
+  mapBg=bg;
+}
+function drawMinimap(){
+  const size=mini.width; const span=(CITY_HALF+60)*2;
+  const toPx=(v)=>size/2 + (v/span)*size;
+  mctx.clearRect(0,0,size,size);
+  if(mapBg) mctx.drawImage(mapBg,0,0);
+  if(mode==='race'&&gates.length){
+    for(let i=1;i<gates.length;i++){
+      const p=gates[i].position;
+      mctx.beginPath(); mctx.arc(toPx(p.x),toPx(p.z), i===activeGate?7.5:4, 0, 7);
+      mctx.fillStyle = i===activeGate ? '#ffc23d' : (i<activeGate?'#2fbf6a':'rgba(160,180,220,.55)');
+      mctx.fill();
+    }
+  }
+  // car
+  const px=toPx(veh.pos.x), pz=toPx(veh.pos.z);
+  mctx.save(); mctx.translate(px,pz); mctx.rotate(-veh.yaw+Math.PI);
+  mctx.beginPath(); mctx.moveTo(0,-10); mctx.lineTo(6.5,7); mctx.lineTo(-6.5,7); mctx.closePath();
+  mctx.fillStyle='#ff4a3d'; mctx.strokeStyle='#fff'; mctx.lineWidth=1.5; mctx.fill(); mctx.stroke(); mctx.restore();
+}
+
+/* ---------------- camera ---------------- */
+const camPos = new THREE.Vector3(0,6,-14);
+const camLook = new THREE.Vector3();
+function updateCamera(dt){
+  const cfg = CAM_MODES[camMode];
+  const fwd = new THREE.Vector3(Math.sin(veh.yaw),0,Math.cos(veh.yaw));
+  const speedT = clamp(Math.abs(veh.vLong)/55,0,1);
+  const back = cfg.dist + speedT*1.6;
+  const target = new THREE.Vector3(
+    veh.pos.x - fwd.x*back,
+    cfg.height + speedT*0.35,
+    veh.pos.z - fwd.z*back
+  );
+  // slight sideways offset from drift for drama
+  const right = new THREE.Vector3(Math.cos(veh.yaw),0,-Math.sin(veh.yaw));
+  target.addScaledVector(right, -veh.vLat*0.05);
+  const k = 1-Math.exp(-dt*(6.5 - speedT*2));
+  camPos.lerp(target, k);
+  camera.position.copy(camPos);
+  const lookAt = new THREE.Vector3(
+    veh.pos.x + fwd.x*cfg.look*2.2,
+    cfg.height*0.42,
+    veh.pos.z + fwd.z*cfg.look*2.2
+  );
+  camLook.lerp(lookAt, 1-Math.exp(-dt*8));
+  camera.lookAt(camLook);
+  camera.fov = lerp(camera.fov, cfg.fov + speedT*13, 1-Math.exp(-dt*4));
+  camera.updateProjectionMatrix();
+}
+
+/* ---------------- main loop ---------------- */
+let last=performance.now(), acc=0, frames=0, fpsTimer=0;
+let adaptive=0;
+
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=(now-last)/1000; last=now;
+  dt=Math.min(dt,0.05);
+
+  // fps adaptation
+  frames++; fpsTimer+=dt;
+  if(fpsTimer>1.2){
+    const fps=frames/fpsTimer; frames=0; fpsTimer=0;
+    if(fps<26 && DPR>1.0){ DPR=Math.max(1.0, DPR-0.25); renderer.setPixelRatio(DPR); adaptive++; }
+    else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); }
+  }
+
+  if(paused){ renderer.render(scene,camera); return; }
+
+  // ---------- input ----------
+  const k = readKeys();
+  let steer = k.s;
+  if(touchActive) steer = touchSteer;
+  else if(gyroOn) steer = gyroSteer;
+  input.steer = clamp(steer + (k.s!==0 && (touchActive||gyroOn) ? k.s*0 : 0), -1, 1);
+  input.throttle = clamp(Math.max(k.t, padGas?1:0),0,1);
+  input.brake = clamp(Math.max(k.b, padBrake?1:0),0,1);
+  input.handbrake = k.hb || padHb;
+  if(forcedInput) Object.assign(input, forcedInput);
+
+  const active = (mode==='race'||mode==='free');
+
+  // ---------- countdown ----------
+  if(mode==='race' && !running && countdown>0){
+    countdown-=dt;
+    const cd=$('#countdown');
+    const n=Math.ceil(countdown);
+    cd.classList.add('show');
+    cd.textContent = countdown>0.6 ? String(Math.max(1,n)) : 'يلا!';
+    $('#cpInfo').textContent = 'استعد…';
+    if(countdown<=0){ running=true; cd.classList.remove('show'); $('#cpInfo').textContent = `بوابة 1 من ${gates.length-1}`; }
+    input.throttle=0; input.brake=0;
+  }
+
+  // ---------- physics ----------
+  if(active){
+    const sub = dt>0.024?2:1;
+    for(let i=0;i<sub;i++) veh.update(dt/sub, input, city.colliders, CITY_HALF);
+    applyVehicleToModel(veh, carModel, dt);
+    if(running){
+      if(mode==='race') raceTime+=dt;
+      runTopSpeed = Math.max(runTopSpeed, veh.speedKmh);
+      distance += Math.abs(veh.vLong)*dt;
+      if(mode==='free' && veh.speedKmh>topSpeed+1){ topSpeed=veh.speedKmh; localStorage.setItem(LS_TOP, String(topSpeed)); }
+    }
+    // ---------- checkpoints ----------
+    if(mode==='race' && running && gates.length){
+      const g=gates[activeGate];
+      if(g){
+        const dx=veh.pos.x-g.position.x, dz=veh.pos.z-g.position.z;
+        if(dx*dx+dz*dz < 11*11){
+          paintGate(g,'done');
+          activeGate++;
+          if(activeGate>=gates.length){ endRace(true); }
+          else { paintGate(gates[activeGate],'next');
+            $('#cpInfo').textContent = `بوابة ${activeGate} من ${gates.length-1}`;
+            beep(880); toast('بوابة عدت! ⏱', 700); }
+        }
+      }
+    }
+    if(veh.collided) { /* shake */ camPos.y += 0.0; }
+  }
+
+  // ---------- camera + render ----------
+  if(mode==='menu'){ orbitCamera(dt); } else { updateCamera(dt); }
+  updateHud();
+  updateAudio();
+
+  // motion blur strength
+  const sT = clamp((Math.abs(veh.speedKmh)-70)/120, 0, 0.55);
+  fx.style.opacity = String(sT);
+
+  renderer.render(scene,camera);
+}
+
+/* menu showcase camera: slow orbit around the car */
+let orbitT=0;
+function orbitCamera(dt){
+  orbitT+=dt*0.22;
+  const r=9.5, h=3.4;
+  camera.position.set(veh.pos.x+Math.cos(orbitT)*r, h, veh.pos.z+Math.sin(orbitT)*r);
+  camera.lookAt(veh.pos.x, 0.85, veh.pos.z);
+  camera.fov=lerp(camera.fov,50,1-Math.exp(-dt*3)); camera.updateProjectionMatrix();
+  camPos.copy(camera.position); camLook.set(veh.pos.x,0.85,veh.pos.z);
+  veh.yaw += dt*0.12;
+  applyVehicleToModel(veh, carModel, dt);
+}
+
+/* ---------------- HUD ---------------- */
+function updateHud(){
+  $('#spd').textContent = Math.round(veh.speedKmh);
+  $('#hudTime').textContent = mode==='free' ? fmt(raceTime) : fmt(raceTime);
+  const g = veh.vLong>0.5 ? (Math.min(6, 1+Math.floor(veh.speedKmh/32))) : (veh.vLong<-0.5?'R':'N');
+  $('#gear').textContent = g;
+  drawMinimap();
+}
+
+/* ---------------- beeps ---------------- */
+function beep(freq=660){
+  if(!actx||!soundOn) return;
+  const o=actx.createOscillator(), g=actx.createGain();
+  o.type='triangle'; o.frequency.value=freq;
+  g.gain.value=0.0001; o.connect(g); g.connect(actx.destination);
+  const t=actx.currentTime;
+  g.gain.exponentialRampToValueAtTime(0.06, t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+0.22);
+  o.start(t); o.stop(t+0.25);
+}
+
+/* ---------------- resize ---------------- */
+function onResize(){
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+  drawFx();
+  buildMinimapStatic();
+}
+addEventListener('resize', onResize);
+addEventListener('orientationchange', ()=>setTimeout(onResize,300));
+
+/* ---------------- boot ---------------- */
+onResize();
+buildStageList();
+buildBestList();
+veh.reset(0,-PITCH*0.5,0);
+applyVehicleToModel(veh, carModel, 0);
+$('#loading').style.opacity='0';
+setTimeout(()=>$('#loading').classList.add('hidden'), 420);
+requestAnimationFrame(frame);
+
+/* expose a little for debugging / tests */
+window.__game = {veh, scene, camera, renderer, startRace, startFree, STAGES,
+  setInput:(o)=>{ forcedInput = o; }};

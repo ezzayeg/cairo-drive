@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1020" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>درايف كايرو — لعبة عربيات 3D</title>
+<style>
+  :root{
+    --gold:#ffc23d; --gold2:#ff8a00; --red:#ff3b30; --ink:#070a14;
+    --glass:rgba(12,18,34,.72); --line:rgba(255,255,255,.14);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#070a14;color:#fff;
+    font-family:"Cairo","Noto Kufi Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
+    touch-action:none; user-select:none; -webkit-user-select:none;}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;}
+  #ui{position:fixed;inset:0;pointer-events:none;z-index:5;}
+  .screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:calc(18px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));
+    pointer-events:auto;background:radial-gradient(120% 90% at 50% 0%,rgba(10,16,32,.72),rgba(4,6,14,.94));
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);}
+  .hidden{display:none !important;}
+  h1{margin:0;font-size:clamp(28px,9vw,52px);letter-spacing:.5px;font-weight:900;
+     background:linear-gradient(180deg,#fff,#ffc23d 60%,#ff7a00);-webkit-background-clip:text;background-clip:text;color:transparent;
+     text-shadow:0 6px 30px rgba(255,150,0,.25);}
+  .sub{opacity:.8;font-size:14px;margin:6px 0 22px;letter-spacing:.3px}
+  .btn{pointer-events:auto;border:0;cursor:pointer;font-family:inherit;font-weight:800;font-size:19px;color:#12100a;
+    padding:15px 26px;border-radius:16px;min-width:min(78vw,340px);
+    background:linear-gradient(180deg,#ffd777,#ffb01f 55%,#ff8a00);
+    box-shadow:0 10px 26px rgba(255,140,0,.28),inset 0 1px 0 rgba(255,255,255,.65);
+    transition:transform .08s ease, filter .15s ease;}
+  .btn:active{transform:translateY(2px) scale(.99);filter:brightness(.95)}
+  .btn.ghost{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--line);box-shadow:none;font-weight:700}
+  .btn.small{min-width:auto;font-size:15px;padding:11px 18px;border-radius:12px}
+  .stack{display:flex;flex-direction:column;gap:12px;align-items:center}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  .card{background:var(--glass);border:1px solid var(--line);border-radius:20px;padding:18px 20px;max-width:min(92vw,460px);
+    box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .stage{display:flex;align-items:center;justify-content:space-between;gap:12px;width:min(88vw,440px);
+    background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px;cursor:pointer;pointer-events:auto}
+  .stage:active{transform:scale(.99)}
+  .stage .n{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:900;font-size:18px;
+    background:linear-gradient(180deg,#ffd777,#ff9a00);color:#191100;flex:0 0 auto}
+  .stage .t{flex:1;text-align:right}
+  .stage .t b{display:block;font-size:16px}
+  .stage .t span{font-size:12px;opacity:.65}
+  .stage .best{font-size:12px;opacity:.85;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.08);
+    padding:5px 9px;border-radius:9px}
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;inset:0;pointer-events:none;padding:calc(10px + env(safe-area-inset-top)) 12px 12px;}
+  .hudTop{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .pill{background:rgba(6,10,22,.6);border:1px solid var(--line);border-radius:14px;padding:8px 12px;backdrop-filter:blur(8px)}
+  .time{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+  .lbl{font-size:11px;opacity:.62;letter-spacing:.4px}
+  #mini{width:112px;height:112px;border-radius:16px;border:1px solid var(--line);background:rgba(6,10,22,.55);backdrop-filter:blur(6px)}
+  #speedo{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(104px + env(safe-area-inset-bottom));
+    display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums;
+    background:rgba(6,10,22,.55);border:1px solid var(--line);border-radius:16px;padding:4px 16px 8px;backdrop-filter:blur(8px)}
+  #speedo b{font-size:40px;font-weight:900;line-height:.9;text-shadow:0 3px 18px rgba(0,0,0,.6)}
+  #speedo span{font-size:12px;opacity:.7}
+  .gear{font-size:13px;font-weight:800;color:var(--gold);margin-inline-start:4px}
+  #cpInfo{width:fit-content;margin:10px auto 0;text-align:center;font-size:12.5px;padding:5px 14px;border-radius:11px;
+    background:rgba(6,10,22,.55);border:1px solid var(--line);backdrop-filter:blur(8px)}
+  #countdown{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:clamp(70px,26vw,150px);
+    font-weight:900;color:#ffd777;text-shadow:0 10px 50px rgba(255,150,0,.55);opacity:0;transition:opacity .12s}
+  #countdown.show{opacity:1}
+  #hintText{position:absolute;left:12px;bottom:calc(14px + env(safe-area-inset-bottom));font-size:11px;opacity:.45;max-width:38vw}
+  /* ---------- touch controls ---------- */
+  #touch{position:absolute;inset:0;pointer-events:none}
+  #steerZone{position:absolute;bottom:calc(6px + env(safe-area-inset-bottom));left:6px;width:46vw;max-width:210px;height:130px;
+    pointer-events:auto;touch-action:none}
+  #steerBase{position:absolute;inset:auto 0 0 0;height:96px;border-radius:24px;background:rgba(255,255,255,.07);
+    border:1px solid var(--line);backdrop-filter:blur(6px)}
+  #steerKnob{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);width:86px;height:68px;border-radius:20px;
+    background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(200,210,235,.7));box-shadow:0 8px 22px rgba(0,0,0,.45);
+    display:grid;place-items:center;font-size:15px;color:#10131c;letter-spacing:2px}
+  #pedals{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));right:10px;display:flex;gap:10px;pointer-events:auto}
+  .pedal{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:900;letter-spacing:.5px;
+    border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.10);backdrop-filter:blur(6px);color:#fff}
+  .pedal.gas{background:linear-gradient(180deg,rgba(60,220,140,.9),rgba(10,150,90,.9));border-color:rgba(120,255,190,.5)}
+  .pedal.brake{background:linear-gradient(180deg,rgba(255,120,110,.9),rgba(180,30,30,.9));border-color:rgba(255,150,150,.45)}
+  .pedal.hb{width:62px;height:62px;font-size:11px;align-self:flex-end;background:rgba(255,210,80,.22);border-color:rgba(255,210,80,.5)}
+  .pedal:active,.pedal.on{filter:brightness(1.35);transform:scale(.96)}
+  #topBtns{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;display:flex;gap:8px;pointer-events:auto}
+  .iconBtn{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:19px;
+    background:rgba(6,10,22,.6);border:1px solid var(--line);color:#fff;backdrop-filter:blur(8px)}
+  .iconBtn.on{background:linear-gradient(180deg,#ffd777,#ff9a00);color:#151000}
+  /* ---------- misc ---------- */
+  #toast{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);padding:12px 20px;border-radius:14px;
+    background:rgba(6,10,22,.85);border:1px solid var(--line);font-weight:800;font-size:16px;opacity:0;transition:opacity .25s;pointer-events:none}
+  #toast.show{opacity:1}
+  .kv{display:flex;justify-content:space-between;gap:18px;font-size:15px;padding:7px 0;border-bottom:1px dashed rgba(255,255,255,.1)}
+  .kv:last-child{border:0}
+  .kv b{font-variant-numeric:tabular-nums}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#070a14;z-index:20;transition:opacity .4s}
+  #loading .bar{width:180px;height:4px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:14px}
+  #loading .bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,var(--gold),var(--gold2));animation:sl 1.1s infinite ease-in-out}
+  @keyframes sl{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
+  .tiny{font-size:11px;opacity:.5;margin-top:14px;text-align:center;line-height:1.7}
+  .badge{font-size:11px;padding:3px 8px;border-radius:8px;background:rgba(255,194,61,.16);color:#ffd777;border:1px solid rgba(255,194,61,.3)}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="ui">
+  <!-- ============ MENU ============ -->
+  <div id="menu" class="screen">
+    <h1>درايف كايرو</h1>
+    <div class="sub">لعبة عربيات 3D — المدينة مفتوحة لك</div>
+    <div class="stack">
+      <button class="btn" data-go="free">🚗 سواقة حرة — ابدأ</button>
+      <button class="btn ghost" data-go="race">🏁 السباق بالمراحل</button>
+      <div class="row" style="margin-top:4px">
+        <button class="btn ghost small" data-go="help">🎮 التحكم</button>
+        <button class="btn ghost small" data-go="best">🏆 أفضل الأوقات</button>
+      </div>
+    </div>
+    <div class="tiny">صُنعت لـ كيرو · اشتغل على الموبايل والكمبيوتر<br/>أفضل تجربة على الشاشة بالطول</div>
+  </div>
+
+  <!-- ============ STAGE PICKER ============ -->
+  <div id="stages" class="screen hidden">
+    <h1 style="font-size:clamp(24px,7vw,38px)">اختار المرحلة</h1>
+    <div class="sub">كل مرحلة طريق مختلف — الوقت بيتسجل على جهازك</div>
+    <div id="stageList"></div>
+    <button class="btn ghost small" data-go="menu" style="margin-top:8px">رجوع</button>
+  </div>
+
+  <!-- ============ HELP ============ -->
+  <div id="help" class="screen hidden">
+    <div class="card">
+      <h1 style="font-size:clamp(22px,6.5vw,32px)">التحكم</h1>
+      <div style="margin-top:12px;font-size:15px;line-height:2">
+        <div class="kv"><span>بموبايل — الطارة</span><b>اسحب يمين/شمال</b></div>
+        <div class="kv"><span>بموبايل — البنزين والفرامل</span><b>الأزرار تحت</b></div>
+        <div class="kv"><span>الهاند بريك (تزحلق)</span><b>زر ⚠</b></div>
+        <div class="kv"><span>جيروسكوب (تلف الموبايل)</span><b>زر 🌀</b></div>
+        <div class="kv"><span>كمبيوتر</span><b>الأسهم / WASD</b></div>
+        <div class="kv"><span>هاند بريك بالكيبورد</span><b>مسافة</b></div>
+        <div class="kv"><span>كاميرا</span><b>C</b></div>
+      </div>
+    </div>
+    <button class="btn ghost small" data-go="menu" style="margin-top:14px">تمام</button>
+  </div>
+
+  <!-- ============ BEST TIMES ============ -->
+  <div id="best" class="screen hidden">
+    <div class="card" style="min-width:min(88vw,420px)">
+      <h1 style="font-size:clamp(22px,6.5vw,32px)">أفضل الأوقات</h1>
+      <div id="bestList" style="margin-top:12px"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn ghost small" data-go="menu">رجوع</button>
+      <button class="btn ghost small" id="resetBest">مسح الأرقام</button>
+    </div>
+  </div>
+
+  <!-- ============ RESULT ============ -->
+  <div id="result" class="screen hidden">
+    <h1 id="resTitle" style="font-size:clamp(26px,8vw,42px)">خلصت!</h1>
+    <div class="card" style="margin-top:14px;min-width:min(86vw,400px)">
+      <div class="kv"><span>وقتك</span><b id="resTime">—</b></div>
+      <div class="kv"><span>أفضل وقت</span><b id="resBest">—</b></div>
+      <div class="kv"><span>أعلى سرعة</span><b id="resSpeed">—</b></div>
+      <div id="resNew" class="badge hidden" style="margin-top:12px;display:inline-block">🎉 رقم قياسي جديد!</div>
+    </div>
+    <div class="stack" style="margin-top:16px">
+      <button class="btn" id="resNext">المرحلة اللي بعدها</button>
+      <div class="row">
+        <button class="btn ghost small" id="resRetry">أعد المحاولة</button>
+        <button class="btn ghost small" data-go="menu">القائمة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PAUSE ============ -->
+  <div id="pause" class="screen hidden">
+    <h1 style="font-size:clamp(24px,7vw,36px)">وقفة</h1>
+    <div class="stack" style="margin-top:16px">
+      <button class="btn" id="pauseResume">كمّل</button>
+      <button class="btn ghost small" id="pauseRestart">من الأول</button>
+      <button class="btn ghost small" data-go="menu">القائمة الرئيسية</button>
+    </div>
+  </div>
+
+  <!-- ============ HUD ============ -->
+  <div id="hud" class="hidden">
+    <div class="hudTop">
+      <div class="row" style="gap:8px">
+        <div class="pill"><div class="lbl">الوقت</div><div class="time" id="hudTime">0:00.00</div></div>
+        <div class="pill"><div class="lbl">أفضل</div><div id="hudBest" style="font-weight:800;font-size:14px">—</div></div>
+      </div>
+      <canvas id="mini" width="224" height="224"></canvas>
+    </div>
+    <div id="cpInfo" style="margin-top:8px"></div>
+    <div id="speedo"><b id="spd">0</b><span>كم/س</span><div class="gear" id="gear">N</div></div>
+    <div id="hintText"></div>
+    <div id="countdown"></div>
+  </div>
+
+  <!-- ============ TOUCH CONTROLS ============ -->
+  <div id="touch" class="hidden">
+    <div id="topBtns">
+      <button class="iconBtn" id="btnPause" aria-label="وقفة"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
+      <button class="iconBtn" id="btnGyro" title="جيروسكوب"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M21 3v6h-6"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg></button>
+      <button class="iconBtn" id="btnCam" title="كاميرا"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 11l6-3.2v8.4l-6-3.2z"/></svg></button>
+    </div>
+    <div id="steerZone">
+      <div id="steerBase"></div>
+      <div id="steerKnob">◄ ►</div>
+    </div>
+    <div id="pedals">
+      <div class="pedal gas" id="pedGas">GAS</div>
+      <div class="pedal brake" id="pedBrake">STOP</div>
+      <div class="pedal hb" id="pedHb">BRAKE</div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="loading">
+    <div style="text-align:center">
+      <h1 style="font-size:26px">درايف كايرو</h1>
+      <div class="bar"><i></i></div>
+      <div class="tiny">بنجهّز المدينة…</div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
