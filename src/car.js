@@ -63,7 +63,7 @@ export function createCar(opts={}){
   const lampR = new THREE.MeshStandardMaterial({color:0x3a0000, emissive:0xff1a10, emissiveIntensity:1.1, roughness:.3});
 
   /* --- main shell --- */
-  const L=4.52, W=1.98, H=0.76, R=0.21;
+  const L=4.52, W=1.98, H=0.74, R=0.155;
   const shell = roundedBox(W,H,L,R,14);
   {
     const p = shell.attributes.position;
@@ -77,8 +77,10 @@ export function createCar(opts={}){
       if(t<-0.62) wS *= 1 - 0.13*clamp((-t-0.62)/0.38,0,1);
       x *= wS;
       // wedge: nose sits lower than the tail
-      y -= 0.075*t;
-      if(t>0.42) y -= 0.30*Math.pow(clamp((t-0.42)/0.58,0,1),1.8);
+      y -= 0.085*t;
+      if(t>0.40) y -= 0.29*Math.pow(clamp((t-0.40)/0.60,0,1),1.7);
+      // shoulder crease: pull the upper flank out slightly
+      if(y>0.02 && Math.abs(x)>0.55) x *= 1.015;
       if(t<-0.55) y -= 0.06*Math.pow(clamp((-t-0.55)/0.45,0,1),2);
       // flatten the top into a low roof/deck line
       if(y>0.06) y = 0.06 + (y-0.06)*0.52;
@@ -89,13 +91,24 @@ export function createCar(opts={}){
       p.setXYZ(i,x,y,z);
     }
     shell.computeVertexNormals();
+    // cheap AO: darken the lower body and the panel bottoms
+    const cnt=shell.attributes.position.count;
+    const cols=new Float32Array(cnt*3);
+    for(let i=0;i<cnt;i++){
+      const y=shell.attributes.position.getY(i);
+      const k=0.82+0.18*clamp((y+0.34)/0.5,0,1);
+      cols[i*3]=k; cols[i*3+1]=k; cols[i*3+2]=k;
+    }
+    shell.setAttribute('color', new THREE.BufferAttribute(cols,3));
   }
+  const paintFlat = paint.clone();          // no vertex colours for add-on panels
+  paint.vertexColors = true;
   const shellMesh = new THREE.Mesh(shell, paint);
-  shellMesh.position.y = 0.60;
+  shellMesh.position.y = 0.575;
   body.add(shellMesh);
 
   /* --- greenhouse --- */
-  const cab = roundedBox(1.46,0.56,1.95,0.19,12);
+  const cab = roundedBox(1.32,0.50,1.92,0.16,12);
   {
     const p=cab.attributes.position;
     for(let i=0;i<p.count;i++){
@@ -110,17 +123,17 @@ export function createCar(opts={}){
     cab.computeVertexNormals();
   }
   const cabMesh = new THREE.Mesh(cab, glass);
-  cabMesh.position.set(0,0.96,-0.34);
+  cabMesh.position.set(0,0.905,-0.34);
   body.add(cabMesh);
 
   // painted roof: same footprint as the greenhouse so it sits perfectly flush
-  const roofGeo = cab.clone(); roofGeo.scale(0.985,0.50,0.99); roofGeo.computeVertexNormals();
-  const roof = new THREE.Mesh(roofGeo, paint);
-  roof.position.set(0,1.10,-0.34); body.add(roof);
+  const roofGeo = cab.clone(); roofGeo.scale(0.99,0.44,0.995); roofGeo.computeVertexNormals();
+  const roof = new THREE.Mesh(roofGeo, paintFlat);
+  roof.position.set(0,1.030,-0.34); body.add(roof);
 
   // engine cover / rear deck
-  const deck = new THREE.Mesh(roundedBox(1.58,0.16,1.10,0.06,8), paint);
-  deck.position.set(0,0.945,-1.34); deck.rotation.x = -0.10; body.add(deck);
+  const deck = new THREE.Mesh(roundedBox(1.50,0.16,1.06,0.06,8), paintFlat);
+  deck.position.set(0,0.915,-1.34); deck.rotation.x = -0.10; body.add(deck);
 
   // side intakes
   for(const s2 of [-1,1]){
@@ -162,7 +175,7 @@ export function createCar(opts={}){
   for(const s of [-1,1]){
     const arm=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.05,0.05), dark);
     arm.position.set(s*0.86,1.06,0.72); body.add(arm);
-    const mir=new THREE.Mesh(roundedBox(0.20,0.09,0.11,0.035,4), paint);
+    const mir=new THREE.Mesh(roundedBox(0.20,0.09,0.11,0.035,4), paintFlat);
     mir.position.set(s*0.98,1.04,0.70); body.add(mir);
   }
 
@@ -188,7 +201,7 @@ export function createCar(opts={}){
   }
 
   /* --- wheels --- */
-  const tyreGeo = new THREE.CylinderGeometry(0.41,0.41,0.33,22,1);
+  const tyreGeo = new THREE.CylinderGeometry(0.435,0.435,0.34,22,1);
   const hubGeo  = new THREE.CylinderGeometry(0.095,0.095,0.34,10,1);
   const discGeo = new THREE.CylinderGeometry(0.225,0.225,0.30,14,1);
   const spokeGeo= new THREE.BoxGeometry(0.055,0.215,0.045);
@@ -196,9 +209,9 @@ export function createCar(opts={}){
   for(let i=0;i<4;i++){
     const front = i<2;
     const sx = (i%2===0? -1: 1);
-    const wz = front ? 1.44 : -1.46;
+    const wz = front ? 1.45 : -1.47;
     const pivot = new THREE.Group();
-    pivot.position.set(sx*0.90, 0.41, wz);
+    pivot.position.set(sx*0.92, 0.435, wz);
     const spin = new THREE.Group();
     const tyre = new THREE.Mesh(tyreGeo, rubber); tyre.rotation.z=Math.PI/2;
     const disc = new THREE.Mesh(discGeo, rimDark); disc.rotation.z=Math.PI/2;

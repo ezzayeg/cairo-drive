@@ -198,6 +198,27 @@ export function buildWorld(scene){
   }));
   glowPts.frustumCulled=false; group.add(glowPts);
 
+  /* moving traffic */
+  const TC=16;
+  const tBodyI=new THREE.InstancedMesh(carBody,pBodyMat,TC);
+  const tCabI=new THREE.InstancedMesh(carCabin,pCabMat,TC);
+  tBodyI.frustumCulled=false; tCabI.frustumCulled=false;
+  group.add(tBodyI,tCabI);
+  const tCars=[];
+  for(let i=0;i<TC;i++){
+    tCars.push({
+      f: 2+hash(i*5.3)*(POOL-6),
+      dir: i%2===0?1:-1,
+      lane: (i%2===0?1:-1)*ROAD_W*0.21,
+      speed: 13+hash(i*2.1)*11,
+      cur: 13
+    });
+  }
+  const tColor=[0x1b2436,0xd6dae2,0x0d0f13,0x7e1b1b,0x2b5c44,0x8d929c,0xb99a2a,0x30364a,0xcfd3db,0x4a2b2b];
+  { const cc=new THREE.Color();
+    tCars.forEach((c,i)=>{ cc.setHex(tColor[i%tColor.length]); tBodyI.setColorAt(i,cc); }); }
+  if(tBodyI.instanceColor) tBodyI.instanceColor.needsUpdate=true;
+
   const pBodyColors=[0x2b3550,0xd9dde6,0x101216,0x8b1a1a,0x2f6b45,0x9a9ea8,0xc9a227];
   const colliders=[];
 
@@ -335,10 +356,47 @@ export function buildWorld(scene){
     return best;
   }
 
-  function update(pos){
+  function updateTraffic(dt, player){
+    if(startIdx===null) return;
+    for(let i=0;i<tCars.length;i++){
+      const c=tCars[i];
+      // ease off when the player is right in front of us
+      let target=c.speed;
+      if(player){
+        const i0=Math.min(POOL-2, Math.max(0, Math.floor(c.f)));
+        const a=nodes[startIdx+i0], b=nodes[startIdx+i0+1];
+        if(a&&b){
+          const px=player.x-a.x, pz=player.z-a.z;
+          const along=(px*Math.sin(a.h)+pz*Math.cos(a.h))*c.dir;
+          const side=Math.abs(px*Math.cos(a.h)-pz*Math.sin(a.h)-c.lane);
+          if(along>2 && along<16 && side<3.0) target=0;
+        }
+      }
+      c.cur += (target-c.cur)*Math.min(1,dt*3.5);
+      c.f += c.dir*c.cur*dt/SEG_LEN;
+      if(c.f>POOL-2) c.f=1.5;
+      if(c.f<1) c.f=POOL-3;
+      const i0=Math.min(POOL-2, Math.max(0, Math.floor(c.f)));
+      const a=nodes[startIdx+i0], b=nodes[startIdx+i0+1];
+      if(!a||!b) continue;
+      const fr=c.f-i0;
+      const x=a.x+(b.x-a.x)*fr, z=a.z+(b.z-a.z)*fr;
+      const h=a.h+(b.h-a.h)*fr + (c.dir>0?0:Math.PI);
+      const nx=Math.cos(a.h), nz=-Math.sin(a.h);
+      const px=x+nx*c.lane, pz=z+nz*c.lane;
+      _q.setFromAxisAngle(UP,h);
+      _m.compose(_v.set(px,0.70,pz),_q,_s.set(1,1,1)); tBodyI.setMatrixAt(i,_m);
+      _m.compose(_v.set(px,1.36,pz),_q,_s.set(1,1,1)); tCabI.setMatrixAt(i,_m);
+    }
+    tBodyI.instanceMatrix.needsUpdate=true;
+    tCabI.instanceMatrix.needsUpdate=true;
+  }
+
+  function update(pos, dt){
     const idx=nearestIndex(pos.x,pos.z);
     const start=Math.max(0, idx-HALF_POOL+6);
     if(start!==startIdx) rebuild(start);
+    if(dt) updateTraffic(dt, pos);
   }
 
   function distanceToRoad(x,z){

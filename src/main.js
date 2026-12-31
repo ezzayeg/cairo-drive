@@ -564,7 +564,7 @@ function frame(now){
     if(veh.collided) { /* shake */ camPos.y += 0.0; }
   }
 
-  world.update(veh.pos);
+  world.update(veh.pos, dt);
 
   // ---------- camera + render ----------
   if(mode==='menu'){ orbitCamera(dt); } else { updateCamera(dt); }
