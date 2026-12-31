@@ -104,6 +104,23 @@
   @keyframes sl{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
   .tiny{font-size:11px;opacity:.5;margin-top:14px;text-align:center;line-height:1.7}
   /* ---------- landscape (the way the game is meant to be played) ---------- */
+  /* ---------- portrait: same HUD, smaller and clear of each other ---------- */
+  @media (orientation: portrait){
+    #mini{width:74px;height:74px;border-radius:12px}
+    .time{font-size:20px}
+    .pill{padding:6px 9px}
+    #hud{padding:calc(8px + env(safe-area-inset-top)) 8px 8px}
+    #topBtns{left:8px;gap:6px}
+    .iconBtn{width:38px;height:38px;font-size:16px;border-radius:11px}
+    #steerZone{left:6px;bottom:calc(6px + env(safe-area-inset-bottom));gap:7px}
+    .steerBtn{width:64px;height:64px;border-radius:17px;font-size:21px}
+    #pedals{right:6px;bottom:calc(8px + env(safe-area-inset-bottom));gap:6px}
+    .pedal{width:58px;height:58px;font-size:11px}
+    .pedal.hb{width:48px;height:48px;font-size:9px}
+    #speedo{bottom:calc(84px + env(safe-area-inset-bottom));padding:2px 12px 6px}
+    #speedo b{font-size:28px}
+    #cpInfo{margin-top:8px;font-size:11.5px}
+  }
   @media (orientation: landscape){
     #hud{padding:calc(6px + env(safe-area-inset-top)) 10px 6px}
     .time{font-size:20px}
@@ -255,8 +272,8 @@
     </div>
     <div id="pedals">
       <div class="pedal gas" id="pedGas">بنزين</div>
-      <div class="pedal brake" id="pedBrake">وقوف</div>
-      <div class="pedal hb" id="pedHb">فرامل</div>
+      <div class="pedal brake" id="pedBrake">فرامل</div>
+      <div class="pedal hb" id="pedHb">هاند</div>
     </div>
   </div>
 
@@ -274,6 +291,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=27"></script>
+<script type="module" src="./src/main.js?v=29"></script>
 </body>
 </html>

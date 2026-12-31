@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=27';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=29';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -426,7 +426,7 @@ function startRace(i){
   setupGates(i);
   show(null); $('#touch').classList.remove('hidden');
   $('#hudBest').textContent = bests[STAGE_DEFS[i].id] ? fmt(bests[STAGE_DEFS[i].id]) : '—';
-  $('#cpInfo').textContent = `بوابة 1 من ${gates.length}`;
+  $('#cpInfo').textContent = `بوابة 1 من ${gates.length-1}`;
   $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
   buildMinimapStatic();
 }
@@ -733,7 +733,7 @@ function frame(now){
           activeGate++;
           if(activeGate>=gates.length){ endRace(true); }
           else { paintGate(gates[activeGate],'next');
-            $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length}`;
+            $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length-1}`;
             beep(880); toast('بوابة عدت! ⏱', 700); }
         }
       }

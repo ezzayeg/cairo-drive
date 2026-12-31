@@ -196,6 +196,16 @@ function facadeTexture(kind, seed){
       g.fillStyle='rgba(0,0,0,0.22)'; g.fillRect(0,y*ch+ch-3,W,3);
       g.fillStyle='rgba(255,255,255,0.06)'; g.fillRect(0,y*ch+ch,W,2);
     }
+    // balcony: a slab with railing bars on alternating floors
+    if(kind!==3 && kind!==5 && r(y*23+7)>0.62){
+      const by=y*ch+ch-1;
+      g.fillStyle='rgba(0,0,0,0.45)'; g.fillRect(0,by, W, 4);            // slab shadow
+      g.fillStyle='rgba(190,186,176,0.55)'; g.fillRect(0,by-2, W, 2);    // slab edge
+      g.strokeStyle='rgba(30,32,38,0.55)'; g.lineWidth=1.4;
+      for(let bx2=6;bx2<W;bx2+=13){ g.beginPath(); g.moveTo(bx2,by-16); g.lineTo(bx2,by-2); g.stroke(); }
+      g.strokeStyle='rgba(30,32,38,0.5)'; g.lineWidth=2;
+      g.beginPath(); g.moveTo(0,by-16); g.lineTo(W,by-16); g.stroke();
+    }
   }
   // grime + contact darkening at both ends of the wall (street level and parapet)
   {
@@ -205,6 +215,17 @@ function facadeTexture(kind, seed){
     const grT=g.createLinearGradient(0,0,0,H*0.10);
     grT.addColorStop(0,'rgba(0,0,0,0.50)'); grT.addColorStop(1,'rgba(0,0,0,0)');
     g.fillStyle=grT; g.fillRect(0,0,W,H*0.10);
+  }
+  // ground floor: doors, steps and signage blocks between the shopfronts
+  {
+    const bandH=H*0.085, bandY=H-bandH;
+    const doors=3+Math.floor(r(91)*3), dw=W/(doors*2);
+    for(let i=0;i<doors;i++){
+      const dx=W*(0.12+ i*0.30)+r(i*11)*18;
+      g.fillStyle='rgba(14,16,20,0.9)'; g.fillRect(dx, bandY+bandH*0.18, dw*0.9, bandH*0.80);
+      g.fillStyle='rgba(255,220,170,0.22)'; g.fillRect(dx+2, bandY+bandH*0.22, dw*0.9-4, bandH*0.30);
+      g.fillStyle='rgba(0,0,0,0.35)'; g.fillRect(dx-4, bandY+bandH*0.95, dw*0.9+8, 4);
+    }
   }
   // ground floor: shopfronts with warm light
   if(shopRow){
@@ -289,7 +310,10 @@ export function buildWorld(scene){
     {kind:5, w:25, h:96, d:23, tint:0x8090a8},
     {kind:6, w:17, h:18, d:15, tint:0xa79c8a},
   ];
-  const bldMeshes=VAR.map((v,i)=>{
+  const bldMeshes=[];
+  VAR.forEach((v,i)=>{ for(let rep2=0;rep2<2;rep2++) bldMeshes.push(null); });
+  const bldVariant=[];
+  VAR.forEach((v,i)=>{
     const tex=facadeTexture(v.kind, 1000+i*37);
     // window reveals: derive a bump map from the facade canvas so lit windows sit in shadowed recesses
     const bump=tex.map.clone(); bump.needsUpdate=true;
@@ -300,9 +324,20 @@ export function buildWorld(scene){
       envMapIntensity: v.kind===3? 1.2 : .5,
       color:new THREE.Color(v.tint).multiplyScalar(0.80)
     });
-    const m=new THREE.InstancedMesh(boxGeo, mat, POOL*2);
-    m.frustumCulled=false;
-    return m;
+    const tex2=facadeTexture(v.kind, 5000+i*61);
+    const mat2=new THREE.MeshStandardMaterial({
+      map:tex2.map, bumpMap:tex2.map.clone(), bumpScale:0.9,
+      emissiveMap:tex2.em, emissive:0xffffff, emissiveIntensity:1.05,
+      roughness: v.kind===3? .25 : .78, metalness: v.kind===3? .55 : .12,
+      envMapIntensity: v.kind===3? 1.2 : .5,
+      color:new THREE.Color(v.tint).multiplyScalar(0.62)
+    });
+    mat2.bumpMap.needsUpdate=true;
+    const m=new THREE.InstancedMesh(boxGeo, mat, POOL);
+    const m2=new THREE.InstancedMesh(boxGeo, mat2, POOL);
+    m.frustumCulled=false; m2.frustumCulled=false;
+    bldMeshes[i*2]=m; bldMeshes[i*2+1]=m2;
+    bldVariant.push({kind:v.kind});
   });
   // rooftop clutter + setbacks share one instanced box
   const roofMat=new THREE.MeshStandardMaterial({color:0x2a2d34,roughness:.9});
@@ -633,7 +668,7 @@ export function buildWorld(scene){
       for(const im of sportMeshes){ for(let k=0;k<parkSlots;k++) hideSlot(im, movSlots+k); im.instanceMatrix.needsUpdate=true; }
     }
     let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0, si=0, qi=0, wi=0;
-    const bcount=[0,0,0,0];
+    const bcount=new Array(VAR.length*2).fill(0);
     const colPos=glowGeo.attributes.position;
 
     for(let s=0;s<POOL;s++){
@@ -670,17 +705,24 @@ export function buildWorld(scene){
           const bx=mx + Math.sin(ry)*along + nx*side*off;
           const bz=mz + Math.cos(ry)*along + nz*side*off;
           segMatrix(bi,_m,bx,bh/2+0.3,bz,ry,bw,bh,bd);
-          const slot=bcount[vi]++;
-          if(slot<POOL*2){
-            bldMeshes[vi].setMatrixAt(slot,_m);
-            _c.setHex(v.tint).offsetHSL(0,0,(hash2(ni+k,21)-0.5)*0.10);
-            bldMeshes[vi].setColorAt(slot,_c);
+          const vsel = hash2(ni*31+k*7+ (side>0?13:0), 23) < 0.5 ? 0 : 1;   // two façade variants per kind
+          const mi = vi*2+vsel;
+          const slot=bcount[mi]++;
+          if(slot<POOL){
+            bldMeshes[mi].setMatrixAt(slot,_m);
+            _c.setHex(v.tint).offsetHSL(0,0,(hash2(ni+k,21)-0.5)*0.14);
+            bldMeshes[mi].setColorAt(slot,_c);
           }
           bi++;
 
           // collider
           colliders.push({x:bx,z:bz,hx:bw/2,hz:bd/2,ry});
 
+          // roof cornice: a slim slab capping the building
+          if(ri<POOL*4){
+            segMatrix(ri++,_m, bx, bh+0.34, bz, ry, bw*1.05, 0.5, bd*1.05);
+            roofI.setMatrixAt(ri-1,_m);
+          }
           // setback / rooftop box
           if(ri<POOL*4){
             const rw=bw*(0.35+hash2(ni+k,31)*0.25), rh=2.5+hash2(ni+k,33)*4;
