@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 
 /* =========================================================
@@ -359,7 +359,12 @@ export function buildWorld(scene){
     merged.computeBoundingBox();
     const bb=merged.boundingBox;
     merged.translate(-(bb.min.x+bb.max.x)/2, -bb.min.y, -(bb.min.z+bb.max.z)/2);
-    return merged;
+    // soften the low-poly look: weld the panels and use smooth normals
+    merged.deleteAttribute('normal');
+    merged.deleteAttribute('tangent');
+    const welded = mergeVertices(merged, 1e-4);
+    welded.computeVertexNormals();
+    return welded;
   }
   {
     const loader = new GLTFLoader();
