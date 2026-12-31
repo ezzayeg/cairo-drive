@@ -21,12 +21,12 @@ function cv(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=
 function roadTexture(){
   const W=512, H=1024;
   const c=cv(W,H), g=c.getContext('2d');
-  g.fillStyle='#1a1c21'; g.fillRect(0,0,W,H);
+  g.fillStyle='#2b2f36'; g.fillRect(0,0,W,H);
   // coarse aggregate
-  for(let i=0;i<26000;i++){
-    const x=Math.random()*W, y=Math.random()*H, a=Math.random()*0.06;
-    g.fillStyle = a<0.035 ? 'rgba(210,214,222,'+a+')' : 'rgba(0,0,0,'+(a*1.8)+')';
-    g.fillRect(x,y,1.6,1.6);
+  for(let i=0;i<11000;i++){
+    const x=Math.random()*W, y=Math.random()*H, a=Math.random()*0.03;
+    g.fillStyle = a<0.014 ? 'rgba(150,148,142,'+(a*0.8)+')' : 'rgba(0,0,0,'+(a*1.6)+')';
+    g.fillRect(x,y,1.4,1.4);
   }
   // repair patches / oil stains so it isn't a flat sheet
   for(let i=0;i<26;i++){
@@ -104,8 +104,8 @@ function contactShadowTexture(){
 function roadRoughness(){
   const W=256,H=256, c=cv(W,H), g=c.getContext('2d');
   g.fillStyle='#b4b4b4'; g.fillRect(0,0,W,H);
-  for(let i=0;i<7000;i++){
-    const a=Math.random()*0.35;
+  for(let i=0;i<2600;i++){
+    const a=Math.random()*0.16;
     g.fillStyle='rgba('+(Math.random()<0.5?0:255)+','+(Math.random()<0.5?0:255)+','+(Math.random()<0.5?0:255)+','+a+')';
     g.fillRect(Math.random()*W,Math.random()*H,2,2);
   }
@@ -245,6 +245,15 @@ function glowTexture(){
 export function buildWorld(scene){
   const group=new THREE.Group(); scene.add(group);
 
+  // ground plane under the whole world: you never see empty void past the pavement
+  {
+    const gGeo=new THREE.PlaneGeometry(4000,4000); gGeo.rotateX(-Math.PI/2);
+    const gMat=new THREE.MeshStandardMaterial({color:0x191c21,roughness:.98,metalness:0});
+    const ground=new THREE.Mesh(gGeo,gMat);
+    ground.position.y=-0.08; ground.receiveShadow=true; ground.frustumCulled=false;
+    group.add(ground);
+  }
+
   /* ---------- road centreline ---------- */
   const nodes=[{x:0,z:0,h:0}];
   let curv=0;
@@ -262,7 +271,7 @@ export function buildWorld(scene){
   const roadGeo=new THREE.PlaneGeometry(ROAD_W, SEG_LEN*1.02);
   roadGeo.rotateX(-Math.PI/2);
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,color:0xa89a86,roughnessMap:roadRoughness(),roughness:1.0,metalness:0.0,envMapIntensity:.03});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,color:0xe6dfd2,roughnessMap:roadRoughness(),roughness:1.0,metalness:0.0,envMapIntensity:.03});
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
@@ -370,7 +379,7 @@ export function buildWorld(scene){
   const pCabI=new THREE.InstancedMesh(carTyre,tyreMat,POOL*2);   // parked cars get wheels
 
   roadI.receiveShadow = true; kerbI.receiveShadow = true;
-  bldMeshes.forEach(m=>{ m.castShadow = false; m.receiveShadow = true; });
+  bldMeshes.forEach(m=>{ m.castShadow = true; m.receiveShadow = true; });
   group.add(roadI,kerbI,roofI,lampI,trunkI,leafI,pBodyI,pCabI,...bldMeshes);
 
   // lamp glow points
@@ -569,10 +578,10 @@ export function buildWorld(scene){
      and a contact shadow under every moving car */
   const stripeMat=new THREE.MeshStandardMaterial({color:0xe4e0d2,roughness:.86,metalness:.02});
   const stripeI=new THREE.InstancedMesh(boxGeo,stripeMat,POOL*6);
-  stripeI.frustumCulled=false;
+  stripeI.frustumCulled=false; stripeI.receiveShadow=true;
   const propMat=new THREE.MeshStandardMaterial({color:0x7f858e,roughness:.72,metalness:.25});
   const propI=new THREE.InstancedMesh(boxGeo,propMat,POOL*4);
-  propI.frustumCulled=false;
+  propI.frustumCulled=false; propI.castShadow=true; propI.receiveShadow=true;
   const shadowGeoP=new THREE.PlaneGeometry(1,1); shadowGeoP.rotateX(-Math.PI/2);
   const shadowMatT=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.55,alphaMap:contactShadowTexture(),depthWrite:false});
   const tShadowI=new THREE.InstancedMesh(shadowGeoP,shadowMatT,TC);
@@ -857,6 +866,14 @@ export function buildWorld(scene){
     if(dt) updateTraffic(dt, pos);
   }
 
+  function projectToRoad(x,z){
+    const i=nearestIndex(x,z);
+    const a=nodes[i], b=nodes[Math.min(i+1,nodes.length-1)];
+    const vx=b.x-a.x, vz=b.z-a.z;
+    const t=Math.max(0,Math.min(1, ((x-a.x)*vx+(z-a.z)*vz)/(vx*vx+vz*vz||1)));
+    return {x:a.x+vx*t, z:a.z+vz*t, h:a.h+(b.h-a.h)*t, i};
+  }
+
   function distanceToRoad(x,z){
     const i=nearestIndex(x,z);
     const a=nodes[i], b=nodes[Math.min(i+1,nodes.length-1)];
@@ -871,7 +888,7 @@ export function buildWorld(scene){
   function ensureNodes(n){ while(nodes.length<n) pushNode(); }
 
   return {
-    group, nodes, colliders, update, distanceToRoad, nearestIndex, ensureNodes, trafficPositions: tp,
+    group, nodes, colliders, update, distanceToRoad, projectToRoad, nearestIndex, ensureNodes, trafficPositions: tp,
     get nodeCount(){ return nodes.length; },
     sportPos,
     spawn(){ const n=nodes[2]; return {x:n.x, z:n.z, h:n.h}; }

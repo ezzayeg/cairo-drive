@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=21';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=25';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -22,7 +22,7 @@ const canvas = $('#gl');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreference:'high-performance', alpha:false});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.03;
+renderer.toneMappingExposure = 1.18;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let DPR = Math.min(window.devicePixelRatio||1, 1.8);
@@ -66,7 +66,7 @@ function skyTexture(){
 }
 const sky = skyTexture();
 scene.background = sky;
-scene.fog = new THREE.Fog(0xc08e63, 120, 520);
+scene.fog = new THREE.Fog(0x6b5a4e, 150, 640);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 pmrem.compileEquirectangularShader();
@@ -74,10 +74,10 @@ const envRT = pmrem.fromEquirectangular(sky);
 scene.environment = envRT.texture;
 
 /* ---------------- lights ---------------- */
-const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 1.08);
+const hemi = new THREE.HemisphereLight(0xffd2b0, 0x4a3524, 1.35);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffd2a8, 1.35);
-sun.position.set(-120, 105, 150);
+const sun = new THREE.DirectionalLight(0xffb877, 1.95);
+sun.position.set(-120, 62, 150);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024,1024);
 sun.shadow.camera.near = 1;
@@ -88,8 +88,10 @@ sun.shadow.bias = -0.0012;
 sun.shadow.normalBias = 0.06;
 scene.add(sun);
 scene.add(sun.target);
-const SUN_OFF = new THREE.Vector3(-62, 46, 78);   // same sun angle as before, box follows the car
-const fill = new THREE.DirectionalLight(0x6688ff, 0.5);
+const SUN_OFF = new THREE.Vector3(-62, 58, 78);   // same sun angle as before, box follows the car
+const fill = new THREE.DirectionalLight(0x5f78c8, 0.35);
+const ambient = new THREE.AmbientLight(0x3d4a5c, 0.30);
+scene.add(ambient);
 fill.position.set(80, 40, -120);
 scene.add(fill);
 
@@ -589,7 +591,7 @@ let composer=null, bloomPass=null, gradePass=null;
   composer.setPixelRatio(DPR);
   composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.50, 0.55, 0.84);
+  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.30, 0.45, 0.92);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   // colour grade: lens vignette, faint film grain, warm highlight rolloff, edge chromatic aberration
@@ -634,7 +636,11 @@ function frame(now){
   if(fpsTimer>1.2){
     const fps=frames/fpsTimer; frames=0; fpsTimer=0;
     if(fps<26 && DPR>1.0){ DPR=Math.max(1.0, DPR-0.25); renderer.setPixelRatio(DPR); if(composer) composer.setPixelRatio(DPR); adaptive++; }
-    else if(fps<25 && renderer.shadowMap.enabled){ renderer.shadowMap.enabled=false; scene.traverse(o=>{ if(o.material) o.material.needsUpdate=true; }); adaptive++; }
+    else if(fps<25 && sun.shadow.mapSize.x>512){
+      sun.shadow.mapSize.set(512,512);
+      if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map=null; }
+      adaptive++;
+    }
 
     else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); if(composer) composer.setPixelRatio(DPR); }
   }
@@ -680,6 +686,15 @@ function frame(now){
     for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
     const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
     if(off > ROAD_W/2 + 1.2){ veh.vLong *= Math.pow(0.985, dt*60); veh.vLat *= Math.pow(0.99, dt*60); }
+    if(off > ROAD_W/2 + 2.6){
+      const p = world.projectToRoad(veh.pos.x, veh.pos.z);
+      const dx = veh.pos.x-p.x, dz = veh.pos.z-p.z;
+      const d = Math.hypot(dx,dz) || 1;
+      const lim = ROAD_W/2 + 2.4;
+      veh.pos.x = p.x + dx/d*lim; veh.pos.z = p.z + dz/d*lim;
+      veh.vLat *= 0.15; veh.vLong *= 0.82;
+      if(crashCool<=0){ crashCool = 0.5; shakeT = Math.min(0.5, shakeT+0.25); }
+    }
     // ---- bump into traffic ----
     const tp = world.trafficPositions;
     if(tp){
