@@ -141,8 +141,10 @@ function facadeTexture(kind, seed){
       const px=x*cw+cw*(1-winW)/2, py=y*ch+ch*(1-winH)/2;
       const ww=cw*winW, wh=ch*winH;
       const lit = r(y*31+x*7) < litChance;
-      // frame
-      g.fillStyle='rgba(0,0,0,0.35)'; g.fillRect(px-2,py-2,ww+4,wh+4);
+      // recessed reveal: dark cavity around the opening, lit lintel above, bright sill below
+      g.fillStyle='rgba(0,0,0,0.62)'; g.fillRect(px-4,py-4,ww+8,wh+8);
+      g.fillStyle='rgba(0,0,0,0.34)'; g.fillRect(px-7,py-7,ww+14,wh+14);
+      g.fillStyle='rgba(255,255,255,0.13)'; g.fillRect(px-8,py-9,ww+16,3);
       if(kind===3){
         g.fillStyle= lit ? 'rgba(180,205,240,0.85)' : 'rgba(30,42,60,0.9)';
         g.fillRect(px,py,ww,wh);
@@ -159,8 +161,16 @@ function facadeTexture(kind, seed){
       } else {
         ge.fillStyle='rgba(40,60,90,0.08)'; ge.fillRect(px,py,ww,wh);
       }
-      // sill
-      g.fillStyle='rgba(255,255,255,0.10)'; g.fillRect(px-3,py+wh+1,ww+6,2.5);
+      // inner shadow from the lintel + jamb, so the glass sits behind the wall plane
+      const grad=g.createLinearGradient(px,py,px,py+wh*0.45);
+      grad.addColorStop(0,'rgba(0,0,0,0.55)'); grad.addColorStop(1,'rgba(0,0,0,0)');
+      g.fillStyle=grad; g.fillRect(px,py,ww,wh*0.45);
+      const grad2=g.createLinearGradient(px,py,px+ww*0.30,py);
+      grad2.addColorStop(0,'rgba(0,0,0,0.38)'); grad2.addColorStop(1,'rgba(0,0,0,0)');
+      g.fillStyle=grad2; g.fillRect(px,py,ww*0.30,wh);
+      // sill: bright lip with a hard shadow under it
+      g.fillStyle='rgba(255,255,255,0.20)'; g.fillRect(px-9,py+wh+6,ww+18,4);
+      g.fillStyle='rgba(0,0,0,0.40)'; g.fillRect(px-9,py+wh+10,ww+18,3);
     }
     // floor band / balcony
     if(kind!==3 && r(y*17)>0.45){
@@ -260,6 +270,7 @@ export function buildWorld(scene){
   // rooftop clutter + setbacks share one instanced box
   const roofMat=new THREE.MeshStandardMaterial({color:0x2a2d34,roughness:.9});
   const roofI=new THREE.InstancedMesh(boxGeo, roofMat, POOL*4);
+
 
   // lamps + trees + parked cars
   const lampPole=new THREE.BoxGeometry(0.20,7.4,0.20);
@@ -601,7 +612,8 @@ export function buildWorld(scene){
           const vi=Math.floor(rv*VAR.length)%VAR.length;
           const v=VAR[vi];
           const jitter=0.78+hash2(ni*13+k,3)*0.42;
-          const bw=v.w*jitter, bh=v.h*jitter, bd=v.d*jitter;
+          const jitterH=0.55+hash2(ni*17+k*5,19)*1.15;   // wide height spread so the skyline steps
+          const bw=v.w*jitter, bh=v.h*jitterH, bd=v.d*jitter;
           const along=(k===0? -SEG_LEN*0.26 : SEG_LEN*0.24) + (hash2(ni+k,9)-0.5)*3;
           const off=ROAD_W/2 + 5.5 + bd/2 + hash2(ni+k,11)*4.0;
           const bx=mx + Math.sin(ry)*along + nx*side*off;
@@ -614,6 +626,7 @@ export function buildWorld(scene){
             bldMeshes[vi].setColorAt(slot,_c);
           }
           bi++;
+
           // collider
           colliders.push({x:bx,z:bz,hx:bw/2,hz:bd/2,ry});
 
