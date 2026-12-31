@@ -240,6 +240,8 @@ export function buildWorld(scene){
   const pBodyI=new THREE.InstancedMesh(carBody,pBodyMat,POOL*2);
   const pCabI=new THREE.InstancedMesh(carTyre,tyreMat,POOL*2);   // parked cars get wheels
 
+  roadI.receiveShadow = true; kerbI.receiveShadow = true;
+  bldMeshes.forEach(m=>{ m.castShadow = false; m.receiveShadow = true; });
   group.add(roadI,kerbI,roofI,lampI,trunkI,leafI,pBodyI,pCabI,...bldMeshes);
 
   // lamp glow points
@@ -307,6 +309,8 @@ export function buildWorld(scene){
         if(mat){ mat.metalness=0.25; mat.roughness=0.42; mat.envMapIntensity=1.0; }
         const mesh = new THREE.InstancedMesh(geo, mat||new THREE.MeshStandardMaterial({color:0xcccccc}), movSlots+parkSlots);
         mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        mesh.receiveShadow = false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         for(let k=0;k<movSlots+parkSlots;k++) hideSlot(mesh,k);
         group.add(mesh);

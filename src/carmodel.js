@@ -72,7 +72,7 @@ function buildHardtop(paint){
   const mk=(list,mat)=>{
     const g=new THREE.BufferGeometry();
     g.setAttribute('position', pa); g.setIndex(list); g.computeVertexNormals();
-    const m=new THREE.Mesh(g,mat); m.castShadow=false; m.receiveShadow=false; grp.add(m); return m;
+    const m=new THREE.Mesh(g,mat); m.castShadow=true; m.receiveShadow=false; grp.add(m); return m;
   };
   mk(roofI, paint);
   mk(glassI, glassMat);
@@ -123,7 +123,7 @@ export function loadCar(url = './vendor/models/car.glb', opts = {}){
       });
       src.traverse(o=>{
         if(!o.isMesh) return;
-        o.castShadow = false; o.receiveShadow = false;
+        o.castShadow = true; o.receiveShadow = false;
         if(o.name === 'body'){ o.material = paint; return; }
         const m = o.material;
         if(m && m.isMeshStandardMaterial){

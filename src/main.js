@@ -18,6 +18,8 @@ const renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreferen
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let DPR = Math.min(window.devicePixelRatio||1, 1.8);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
@@ -71,7 +73,17 @@ const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 0.9);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd0a0, 2.4);
 sun.position.set(-120, 70, 150);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 220;
+sun.shadow.camera.left = -32; sun.shadow.camera.right = 32;
+sun.shadow.camera.top = 32;   sun.shadow.camera.bottom = -32;
+sun.shadow.bias = -0.0012;
+sun.shadow.normalBias = 0.06;
 scene.add(sun);
+scene.add(sun.target);
+const SUN_OFF = new THREE.Vector3(-62, 46, 78);   // same sun angle as before, box follows the car
 const fill = new THREE.DirectionalLight(0x6688ff, 0.5);
 fill.position.set(80, 40, -120);
 scene.add(fill);
@@ -551,6 +563,8 @@ function frame(now){
   if(fpsTimer>1.2){
     const fps=frames/fpsTimer; frames=0; fpsTimer=0;
     if(fps<26 && DPR>1.0){ DPR=Math.max(1.0, DPR-0.25); renderer.setPixelRatio(DPR); adaptive++; }
+    else if(fps<25 && renderer.shadowMap.enabled){ renderer.shadowMap.enabled=false; scene.traverse(o=>{ if(o.material) o.material.needsUpdate=true; }); adaptive++; }
+
     else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); }
   }
 
@@ -639,6 +653,14 @@ function frame(now){
       }
     }
     if(veh.collided) { /* shake */ camPos.y += 0.0; }
+  }
+
+  // keep the shadow box centred on the player
+  {
+    const focus = player.onFoot ? player.pos : veh.pos;
+    sun.position.set(focus.x+SUN_OFF.x, SUN_OFF.y, focus.z+SUN_OFF.z);
+    sun.target.position.set(focus.x, 0, focus.z);
+    sun.target.updateMatrixWorld();
   }
 
   world.update(veh.pos, dt);
@@ -754,7 +776,7 @@ setTimeout(()=>$('#loading').classList.add('hidden'), 420);
 requestAnimationFrame(frame);
 
 /* expose a little for debugging / tests */
-window.__game = {veh, player, scene, camera, renderer, startRace, startFree, STAGE_DEFS, world,
+window.__game = {veh, player, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS, world,
   setInput:(o)=>{ forcedInput = o; },
   skipCountdown:()=>{ countdown=0.001; },
   get shake(){ return shakeT; }, get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
