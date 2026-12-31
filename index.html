@@ -34,6 +34,7 @@
   .btn:active{transform:translateY(2px) scale(.99);filter:brightness(.95)}
   .btn.ghost{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--line);box-shadow:none;font-weight:700}
   .btn.small{min-width:auto;font-size:15px;padding:11px 18px;border-radius:12px}
+  .btn .ic{width:19px;height:19px;vertical-align:-4px;margin-inline-end:7px;fill:currentColor;opacity:.95}
   .stack{display:flex;flex-direction:column;gap:12px;align-items:center}
   .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
   .card{background:var(--glass);border:1px solid var(--line);border-radius:20px;padding:18px 20px;max-width:min(92vw,460px);
@@ -147,15 +148,16 @@
     <h1>درايف كايرو</h1>
     <div class="sub">لعبة عربيات 3D — المدينة مفتوحة لك</div>
     <div class="stack">
-      <button class="btn" data-go="free">🚗 سواقة حرة — ابدأ</button>
-      <button class="btn ghost" data-go="race">🏁 السباق بالمراحل</button>
+      <button class="btn" data-go="free"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13.4l1.7-4.1A2 2 0 0 1 7.6 8h8.8a2 2 0 0 1 1.9 1.3l1.7 4.1v4.1a1 1 0 0 1-1 1h-1.2a2.4 2.4 0 0 0-4.8 0h-3.8a2.4 2.4 0 0 0-4.8 0H5a1 1 0 0 1-1-1z"/><circle cx="7.6" cy="17.6" r="1.6" fill="#12100a"/><circle cx="16.4" cy="17.6" r="1.6" fill="#12100a"/></svg>سواقة حرة — ابدأ</button>
+      <button class="btn ghost" data-go="race"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="2" height="18" rx="1"/><path d="M7 4h11l-3.2 3.2L18 10.4H7z"/></svg>السباق بالمراحل</button>
       <div class="row" style="margin-top:4px">
-        <button class="btn ghost small" data-go="help">🎮 التحكم</button>
-        <button class="btn ghost small" data-go="best">🏆 أفضل الأوقات</button>
+        <button class="btn ghost small" data-go="help"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 9h9.6A4.2 4.2 0 0 1 21 13.2v1.2A2.6 2.6 0 0 1 16.6 16l-1.4-1.4h-6.4L7.4 16A2.6 2.6 0 0 1 3 14.4v-1.2A4.2 4.2 0 0 1 7.2 9zm0 2.2v2.2H5v-1a1.6 1.6 0 0 1 1.6-1.6zm9.6 0h1.6a1.6 1.6 0 0 1 1.6 1.6v1h-2.2v-2.2z"/></svg>التحكم</button>
+        <button class="btn ghost small" data-go="best"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v3.2a4 4 0 0 1-8 0zM6.2 5.4H8v1.9a3 3 0 0 1-1.8-1.9zm11.6 0H16v1.9a3 3 0 0 0 1.8-1.9zM11 11.6h2v3.2h3v2.2H8v-2.2h3z"/></svg>أفضل الأوقات</button>
       </div>
     </div>
-    <div class="tiny">صُنعت لـ كيرو · اشتغل على الموبايل والكمبيوتر<br/>أفضل تجربة على الشاشة بالطول<br/>
-      <span style="opacity:.65">موديل العربية: Ferrari 458 Italia — <a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener" style="color:inherit">vicent091036</a> على Sketchfab</span><br><span style="opacity:.55;font-size:10.5px">عربية رياضية في المرور: CarConcept — <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener" style="color:inherit">Khronos Group</a> — CC BY 4.0 · عربيات المرور: Kenney Car Kit — CC0</span></div>
+    <div class="tiny" style="font-size:12px;line-height:1.7;opacity:.8">صُنعت لـ كيرو · تشتغل على الموبايل والكمبيوتر<br/>
+      موديل العربية: <a href="https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6" target="_blank" rel="noopener" style="color:inherit">Ferrari 458 — Sketchfab</a><br/>
+      عربيات المرور: Kenney (CC0) · <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener" style="color:inherit">CarConcept — Khronos (CC BY 4.0)</a></div>
   </div>
 
   <!-- ============ STAGE PICKER ============ -->
@@ -272,6 +274,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=17"></script>
+<script type="module" src="./src/main.js?v=19"></script>
 </body>
 </html>
