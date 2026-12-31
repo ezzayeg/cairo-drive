@@ -675,7 +675,7 @@ function frame(now){
   updateAudio();
 
   // motion blur strength
-  const sT = clamp((Math.abs(veh.speedKmh)-70)/120, 0, 0.55);
+  const sT = renderer.shadowMap.enabled===false && adaptive>1 ? 0 : clamp((Math.abs(veh.speedKmh)-60)/120, 0, 0.55);
   fx.style.opacity = String(sT);
 
   renderer.render(scene,camera);
