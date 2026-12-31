@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=20';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=21';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -848,7 +848,9 @@ setTimeout(()=>$('#loading').classList.add('hidden'), 420);
 requestAnimationFrame(frame);
 
 /* expose a little for debugging / tests */
-window.__game = {veh, player, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS, 
+/* local-only test handle: never exported on the published site */
+const DEV_HOST = location.hostname==='localhost' || location.hostname==='127.0.0.1' || location.protocol==='file:';
+if(DEV_HOST) window.__game = {veh, player, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS,
   setInput:(o)=>{ forcedInput = o; },
   skipCountdown:()=>{ countdown=0.001; },
   get shake(){ return shakeT; }, get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
