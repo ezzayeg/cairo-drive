@@ -245,8 +245,11 @@ export function buildWorld(scene){
   const bldGeo=new RoundedBoxGeometry(1,1,1,2,0.055);
   const bldMeshes=VAR.map((v,i)=>{
     const tex=facadeTexture(v.kind, 1000+i*37);
+    // window reveals: derive a bump map from the facade canvas so lit windows sit in shadowed recesses
+    const bump=tex.map.clone(); bump.needsUpdate=true;
     const mat=new THREE.MeshStandardMaterial({
-      map:tex.map, emissiveMap:tex.em, emissive:0xffffff, emissiveIntensity:1.05,
+      map:tex.map, bumpMap:bump, bumpScale:0.9,
+      emissiveMap:tex.em, emissive:0xffffff, emissiveIntensity:1.05,
       roughness: v.kind===3? .25 : .78, metalness: v.kind===3? .55 : .12,
       envMapIntensity: v.kind===3? 1.2 : .5,
       color:new THREE.Color(v.tint).multiplyScalar(0.80)
