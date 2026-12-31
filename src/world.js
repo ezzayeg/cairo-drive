@@ -224,7 +224,7 @@ export function buildWorld(scene){
   const roadGeo=new THREE.PlaneGeometry(ROAD_W, SEG_LEN*1.02);
   roadGeo.rotateX(-Math.PI/2);
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughnessMap:roadRoughness(),roughness:.74,metalness:.14,envMapIntensity:.65});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,color:0xa9a49d,roughnessMap:roadRoughness(),roughness:.96,metalness:0.0,envMapIntensity:.10});
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);

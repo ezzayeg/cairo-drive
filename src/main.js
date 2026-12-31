@@ -1,8 +1,12 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=13';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=14';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
+import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
+import { RenderPass } from '../vendor/addons/post/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/addons/post/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/addons/post/OutputPass.js';
 
 /* ============================================================
    درايف كايرو — 3D city driving game
@@ -17,7 +21,7 @@ const canvas = $('#gl');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreference:'high-performance', alpha:false});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.97;
+renderer.toneMappingExposure = 1.03;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let DPR = Math.min(window.devicePixelRatio||1, 1.8);
@@ -69,7 +73,7 @@ const envRT = pmrem.fromEquirectangular(sky);
 scene.environment = envRT.texture;
 
 /* ---------------- lights ---------------- */
-const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 0.78);
+const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 1.08);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd2a8, 1.35);
 sun.position.set(-120, 105, 150);
@@ -551,6 +555,20 @@ function updateCamera(dt){
   camera.updateProjectionMatrix();
 }
 
+/* ---------------- bloom (post) ---------------- */
+// the night city is all emissive windows and lamps; a light bloom is what makes them read as light
+let composer=null, bloomPass=null;
+{
+  composer=new EffectComposer(renderer);
+  composer.setPixelRatio(DPR);
+  composer.setSize(innerWidth, innerHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.50, 0.55, 0.84);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
+const renderScene = ()=>composer.render();
+
 /* ---------------- main loop ---------------- */
 let last=performance.now(), acc=0, frames=0, fpsTimer=0;
 let adaptive=0;
@@ -564,13 +582,13 @@ function frame(now){
   frames++; fpsTimer+=dt;
   if(fpsTimer>1.2){
     const fps=frames/fpsTimer; frames=0; fpsTimer=0;
-    if(fps<26 && DPR>1.0){ DPR=Math.max(1.0, DPR-0.25); renderer.setPixelRatio(DPR); adaptive++; }
+    if(fps<26 && DPR>1.0){ DPR=Math.max(1.0, DPR-0.25); renderer.setPixelRatio(DPR); if(composer) composer.setPixelRatio(DPR); adaptive++; }
     else if(fps<25 && renderer.shadowMap.enabled){ renderer.shadowMap.enabled=false; scene.traverse(o=>{ if(o.material) o.material.needsUpdate=true; }); adaptive++; }
 
-    else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); }
+    else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); if(composer) composer.setPixelRatio(DPR); }
   }
 
-  if(paused){ renderer.render(scene,camera); return; }
+  if(paused){ renderScene(); return; }
 
   // ---------- input ----------
   const k = readKeys();
@@ -678,7 +696,7 @@ function frame(now){
   const sT = renderer.shadowMap.enabled===false && adaptive>1 ? 0 : clamp((Math.abs(veh.speedKmh)-60)/120, 0, 0.55);
   fx.style.opacity = String(sT);
 
-  renderer.render(scene,camera);
+  renderScene();
 }
 
 /* on-foot camera: behind the shoulder, low and close */
@@ -761,6 +779,7 @@ function beep(freq=660){
 function onResize(){
   camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false);
+  if(composer) composer.setSize(innerWidth, innerHeight);
   drawFx();
   buildMinimapStatic();
 }
