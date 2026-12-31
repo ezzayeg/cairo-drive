@@ -224,7 +224,7 @@ export function buildWorld(scene){
   const roadGeo=new THREE.PlaneGeometry(ROAD_W, SEG_LEN*1.02);
   roadGeo.rotateX(-Math.PI/2);
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughnessMap:roadRoughness(),roughness:.55,metalness:.22,envMapIntensity:1.05});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughnessMap:roadRoughness(),roughness:.74,metalness:.14,envMapIntensity:.65});
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
@@ -242,7 +242,6 @@ export function buildWorld(scene){
     {kind:5, w:25, h:96, d:23, tint:0x8090a8},
     {kind:6, w:17, h:18, d:15, tint:0xa79c8a},
   ];
-  const bldGeo=new RoundedBoxGeometry(1,1,1,2,0.055);
   const bldMeshes=VAR.map((v,i)=>{
     const tex=facadeTexture(v.kind, 1000+i*37);
     // window reveals: derive a bump map from the facade canvas so lit windows sit in shadowed recesses
@@ -254,7 +253,7 @@ export function buildWorld(scene){
       envMapIntensity: v.kind===3? 1.2 : .5,
       color:new THREE.Color(v.tint).multiplyScalar(0.80)
     });
-    const m=new THREE.InstancedMesh(bldGeo, mat, POOL*2);
+    const m=new THREE.InstancedMesh(boxGeo, mat, POOL*2);
     m.frustumCulled=false;
     return m;
   });
