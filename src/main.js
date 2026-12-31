@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildCity, buildTraffic, PITCH, ROAD_W, GRID, CITY_HALF, STAGES, gateWorldPos, makeGate } from './city.js';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js';
 
 /* ============================================================
@@ -89,28 +89,15 @@ scene.add(fill);
 }
 
 /* ---------------- world ---------------- */
-const city = buildCity(scene);
-const traffic = buildTraffic(scene, 14);
+const world = buildWorld(scene);
 const carModel = createCar({color:0xc21020});
 scene.add(carModel.root);
 const veh = new Vehicle();
 
 /* ---------------- gates ---------------- */
-const gateGroups = [];
-for(const st of STAGES){
-  const list=[];
-  for(let i=0;i<st.gates.length;i++){
-    const g = makeGate();
-    const p = gateWorldPos(st.gates[i]);
-    const prev = st.gates[Math.max(0,i-1)];
-    const dir = new THREE.Vector3(p.x-prev[0]*PITCH, 0, p.z-prev[1]*PITCH);
-    g.position.copy(p);
-    if(i>0) g.rotation.y = Math.atan2(dir.x, dir.z);
-    g.visible=false;
-    scene.add(g); list.push(g);
-  }
-  gateGroups.push(list);
-}
+const gatePool=[];
+for(let i=0;i<12;i++){ const g=makeGate(); g.visible=false; scene.add(g); gatePool.push(g); }
+let gates=[];
 
 /* ---------------- input ---------------- */
 const input = {steer:0, throttle:0, brake:0, handbrake:false};
@@ -189,15 +176,17 @@ $('#btnGyro').addEventListener('click', toggleGyro);
 /* ---------------- camera modes ---------------- */
 let camMode = 0;
 const CAM_MODES = [
-  {name:'مطاردة', dist:8.4, height:3.35, look:2.5, fov:62},
-  {name:'قريبة',  dist:5.2, height:2.05, look:3.2, fov:68},
-  {name:'عالية',  dist:11,  height:7.6,  look:1.2, fov:58},
+  {name:'مطاردة', dist:7.4, height:3.0, look:2.6, fov:62},
+  {name:'قريبة',  dist:4.9, height:1.95, look:3.2, fov:68},
+  {name:'عالية',  dist:9.5, height:6.4,  look:1.4, fov:58},
 ];
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
 $('#btnReset').addEventListener('click', ()=>{
-  const gx = Math.round(veh.pos.x/PITCH)*PITCH, gz = Math.round(veh.pos.z/PITCH)*PITCH;
-  veh.reset(gx, gz, veh.yaw); toast('العربية رجعت للطريق');
+  const i = world.nearestIndex(veh.pos.x, veh.pos.z);
+  const node = world.nodes[i];
+  veh.reset(node.x, node.z, node.h);
+  toast('العربية رجعت للطريق');
 });
 
 /* ---------------- audio (engine) ---------------- */
@@ -273,7 +262,6 @@ let paused=false;
 let stageIndex=0;
 let activeGate=0;
 let raceTime=0, countdown=0, runTopSpeed=0, distance=0;
-let gates=[];
 
 function fmt(t){
   if(!isFinite(t)) return '—';
@@ -284,7 +272,7 @@ function fmt(t){
 /* stage list UI */
 function buildStageList(){
   const wrap=$('#stageList'); wrap.innerHTML='';
-  STAGES.forEach((st,i)=>{
+  STAGE_DEFS.forEach((st,i)=>{
     const b=document.createElement('div'); b.className='stage';
     const best = bests[st.id];
     b.innerHTML = `<div class="n">${st.id}</div>
@@ -296,7 +284,7 @@ function buildStageList(){
 }
 function buildBestList(){
   const w=$('#bestList'); w.innerHTML='';
-  STAGES.forEach(st=>{
+  STAGE_DEFS.forEach(st=>{
     const best=bests[st.id];
     w.insertAdjacentHTML('beforeend', `<div class="kv"><span>${st.id}. ${st.name}</span><b>${best?fmt(best):'لسه'}</b></div>`);
   });
@@ -307,35 +295,64 @@ $('#resetBest').addEventListener('click', ()=>{
   buildBestList(); buildStageList(); toast('الأرقام اتمسحت');
 });
 
+/* ---------------- landscape ---------------- */
+async function tryLandscape(){
+  try{
+    if(screen.orientation && screen.orientation.lock){
+      if(!document.fullscreenElement && document.documentElement.requestFullscreen){
+        await document.documentElement.requestFullscreen().catch(()=>{});
+      }
+      await screen.orientation.lock('landscape').catch(()=>{});
+    }
+  }catch(e){}
+  if(innerHeight>innerWidth) $('#rotate').classList.add('show');
+}
+$('#rotateOk').addEventListener('click', ()=>$('#rotate').classList.remove('show'));
+
 /* ---------------- start / stop ---------------- */
 function placeCarForStage(i){
-  const st=STAGES[i];
-  const p0=gateWorldPos(st.gates[0]), p1=gateWorldPos(st.gates[1]);
-  const dir=new THREE.Vector3().subVectors(p1,p0).normalize();
-  veh.reset(p0.x - dir.x*14, p0.z - dir.z*14, Math.atan2(dir.x, dir.z));
+  const sp = world.spawn();
+  veh.reset(sp.x, sp.z, sp.h);
   veh.vLong=0; veh.vLat=0;
+}
+function setupGates(i){
+  const st = STAGE_DEFS[i];
+  gatePool.forEach(g=>g.visible=false);
+  gates = [];
+  const base = world.nearestIndex(veh.pos.x, veh.pos.z) + 2;
+  world.ensureNodes(base + 4*st.gates + 6);
+  for(let k=0;k<st.gates;k++){
+    const g = gatePool[k]; if(!g) break;
+    const node = world.nodes[base + 4*(k+1)];
+    g.position.set(node.x, 0, node.z);
+    g.rotation.y = node.h;
+    g.visible = true;
+    paintGate(g, k===0 ? 'next' : 'idle');
+    gates.push(g);
+  }
+  activeGate = 0;
 }
 function startRace(i){
   initAudio();
+  tryLandscape();
   stageIndex=i; mode='race'; paused=false; running=false;
-  raceTime=0; runTopSpeed=0; distance=0; activeGate=1; countdown=3.2;
-  // gates visibility
-  gateGroups.forEach((list,si)=>list.forEach(g=>g.visible = si===i));
-  gates = gateGroups[i];
-  gates.forEach((g,k)=>{ g.visible=true; paintGate(g,k===activeGate? 'next':'idle'); });
+  raceTime=0; runTopSpeed=0; distance=0; countdown=3.2;
   placeCarForStage(i);
+  world.update(veh.pos);
+  setupGates(i);
   show(null); $('#touch').classList.remove('hidden');
-  $('#hudBest').textContent = bests[STAGES[i].id] ? fmt(bests[STAGES[i].id]) : '—';
-  $('#cpInfo').textContent = `بوابة 1 من ${STAGES[i].gates.length-1}`;
+  $('#hudBest').textContent = bests[STAGE_DEFS[i].id] ? fmt(bests[STAGE_DEFS[i].id]) : '—';
+  $('#cpInfo').textContent = `بوابة 1 من ${gates.length}`;
   $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
   buildMinimapStatic();
 }
 function startFree(){
   initAudio();
+  tryLandscape();
   mode='free'; paused=false; running=true; raceTime=0; runTopSpeed=0; distance=0;
-  gateGroups.forEach(list=>list.forEach(g=>g.visible=false));
+  gatePool.forEach(g=>g.visible=false);
   gates=[];
-  veh.reset(0, -PITCH*0.5, 0);
+  const sp = world.spawn(); veh.reset(sp.x, sp.z, sp.h);
   show(null); $('#touch').classList.remove('hidden');
   $('#hudBest').textContent = topSpeed? Math.round(topSpeed)+' كم/س':'—';
   $('#cpInfo').textContent='سواقة حرة — اعمل اللي انت عايزه';
@@ -346,7 +363,7 @@ function endRace(finished){
   running=false;
   $('#countdown').classList.remove('show');
   if(mode==='race'){
-    const st=STAGES[stageIndex];
+    const st=STAGE_DEFS[stageIndex];
     const best=bests[st.id];
     const isNew = finished && (!best || raceTime<best);
     if(isNew){ bests[st.id]=raceTime; localStorage.setItem(LS_BEST, JSON.stringify(bests)); }
@@ -355,7 +372,7 @@ function endRace(finished){
     $('#resBest').textContent = fmt(bests[st.id]);
     $('#resSpeed').textContent = Math.round(runTopSpeed)+' كم/س';
     $('#resNew').classList.toggle('hidden', !isNew);
-    $('#resNext').style.display = (stageIndex<STAGES.length-1)?'':'none';
+    $('#resNext').style.display = (stageIndex<STAGE_DEFS.length-1)?'':'none';
     buildStageList();
     show('result');
   }
@@ -364,11 +381,11 @@ function endRace(finished){
 function goMenu(){
   $('#countdown').classList.remove('show');
   mode='menu'; paused=false; running=false;
-  gateGroups.forEach(list=>list.forEach(g=>g.visible=false));
+  gatePool.forEach(g=>g.visible=false);
   $('#touch').classList.add('hidden');
   buildStageList(); buildBestList();
   show('menu');
-  veh.reset(0,-PITCH*0.5,0);
+  const sp=world.spawn(); veh.reset(sp.x,sp.z,sp.h);
   camMode=0;
 }
 function togglePause(){
@@ -391,7 +408,7 @@ $('#pauseResume').addEventListener('click', ()=>togglePause());
 $('#pauseRestart').addEventListener('click', ()=>{ if(mode==='race') startRace(stageIndex); else startFree(); });
 $('#btnPause').addEventListener('click', ()=>togglePause());
 $('#resRetry').addEventListener('click', ()=>startRace(stageIndex));
-$('#resNext').addEventListener('click', ()=>startRace(Math.min(stageIndex+1, STAGES.length-1)));
+$('#resNext').addEventListener('click', ()=>startRace(Math.min(stageIndex+1, STAGE_DEFS.length-1)));
 
 /* ---------------- gate colours ---------------- */
 const C_IDLE=new THREE.Color(0x39435c), C_NEXT=new THREE.Color(0x3f7bff), C_DONE=new THREE.Color(0x2fbf6a);
@@ -402,47 +419,44 @@ function paintGate(g,state){
   else { m.color.setHex(0x0b1020); m.emissive.copy(C_IDLE); m.emissiveIntensity=0.5; b.color.setHex(0x8899bb); b.opacity=0.05; }
 }
 
-/* ---------------- minimap ---------------- */
+/* ---------------- minimap (radar) ---------------- */
 const mini=$('#mini'), mctx=mini.getContext('2d');
-let mapBg=null;
-function buildMinimapStatic(){
-  const size=mini.width; const span=(CITY_HALF+60)*2;
-  const bg=document.createElement('canvas'); bg.width=bg.height=size;
-  const g=bg.getContext('2d');
-  g.clearRect(0,0,size,size);
-  g.fillStyle='rgba(10,14,26,0.55)'; g.fillRect(0,0,size,size);
-  const toPx=(v)=>size/2 + (v/span)*size;
-  // city blocks
-  g.fillStyle='rgba(60,80,120,0.22)';
-  for(let i=-GRID;i<GRID;i++) for(let j=-GRID;j<GRID;j++){
-    const x=toPx((i+0.5)*PITCH), z=toPx((j+0.5)*PITCH), half=(PITCH-ROAD_W)/2*size/span;
-    g.fillRect(x-half,z-half,half*2,half*2);
-  }
-  g.strokeStyle='rgba(185,205,245,0.55)'; g.lineWidth=Math.max(2, size/span*ROAD_W*0.75);
-  for(let i=-GRID;i<=GRID;i++){
-    g.beginPath(); g.moveTo(toPx(i*PITCH), 0); g.lineTo(toPx(i*PITCH), size); g.stroke();
-    g.beginPath(); g.moveTo(0, toPx(i*PITCH)); g.lineTo(size, toPx(i*PITCH)); g.stroke();
-  }
-  mapBg=bg;
-}
+function buildMinimapStatic(){}
 function drawMinimap(){
-  const size=mini.width; const span=(CITY_HALF+60)*2;
-  const toPx=(v)=>size/2 + (v/span)*size;
+  const size=mini.width, cx=size/2, cy=size*0.70;
   mctx.clearRect(0,0,size,size);
-  if(mapBg) mctx.drawImage(mapBg,0,0);
-  if(mode==='race'&&gates.length){
-    for(let i=1;i<gates.length;i++){
-      const p=gates[i].position;
-      mctx.beginPath(); mctx.arc(toPx(p.x),toPx(p.z), i===activeGate?7.5:4, 0, 7);
-      mctx.fillStyle = i===activeGate ? '#ffc23d' : (i<activeGate?'#2fbf6a':'rgba(160,180,220,.55)');
-      mctx.fill();
+  mctx.fillStyle='rgba(8,12,22,0.55)'; mctx.fillRect(0,0,size,size);
+  const idx=world.nearestIndex(veh.pos.x,veh.pos.z);
+  const yaw=veh.yaw, rx=Math.cos(yaw), rz=-Math.sin(yaw), fx=Math.sin(yaw), fz=Math.cos(yaw);
+  const scale=size/(SEG_LEN*11);
+  const pts=[];
+  for(let j=Math.max(0,idx-2); j<Math.min(world.nodes.length, idx+12); j++){
+    const n=world.nodes[j];
+    const dx=n.x-veh.pos.x, dz=n.z-veh.pos.z;
+    const sx=dx*rx+dz*rz, sf=dx*fx+dz*fz;
+    pts.push([cx+sx*scale, cy-sf*scale]);
+  }
+  if(pts.length>1){
+    mctx.strokeStyle='rgba(185,205,245,0.85)'; mctx.lineWidth=Math.max(4,size*0.055); mctx.lineJoin='round'; mctx.lineCap='round';
+    mctx.beginPath(); mctx.moveTo(pts[0][0],pts[0][1]);
+    for(const p of pts) mctx.lineTo(p[0],p[1]);
+    mctx.stroke();
+    mctx.strokeStyle='rgba(255,255,255,0.30)'; mctx.lineWidth=Math.max(1,size*0.008); mctx.stroke();
+  }
+  if(mode==='race' && gates.length){
+    for(let k=activeGate;k<gates.length;k++){
+      const g=gates[k]; const dx=g.position.x-veh.pos.x, dz=g.position.z-veh.pos.z;
+      const sx=dx*rx+dz*rz, sf=dx*fx+dz*fz;
+      const px=cx+sx*scale, py=cy-sf*scale;
+      if(px<0||px>size||py<0||py>size) continue;
+      mctx.beginPath(); mctx.arc(px,py, k===activeGate?8:4.5, 0, 7);
+      mctx.fillStyle = k===activeGate ? '#ffc23d' : 'rgba(140,200,255,.55)'; mctx.fill();
     }
   }
   // car
-  const px=toPx(veh.pos.x), pz=toPx(veh.pos.z);
-  mctx.save(); mctx.translate(px,pz); mctx.rotate(-veh.yaw+Math.PI);
-  mctx.beginPath(); mctx.moveTo(0,-10); mctx.lineTo(6.5,7); mctx.lineTo(-6.5,7); mctx.closePath();
-  mctx.fillStyle='#ff4a3d'; mctx.strokeStyle='#fff'; mctx.lineWidth=1.5; mctx.fill(); mctx.stroke(); mctx.restore();
+  mctx.save(); mctx.translate(cx,cy);
+  mctx.beginPath(); mctx.moveTo(0,-11); mctx.lineTo(7,8); mctx.lineTo(-7,8); mctx.closePath();
+  mctx.fillStyle='#ff4a3d'; mctx.strokeStyle='#fff'; mctx.lineWidth=1.6; mctx.fill(); mctx.stroke(); mctx.restore();
 }
 
 /* ---------------- camera ---------------- */
@@ -522,7 +536,9 @@ function frame(now){
   // ---------- physics ----------
   if(active){
     const sub = dt>0.024?2:1;
-    for(let i=0;i<sub;i++) veh.update(dt/sub, input, city.colliders, CITY_HALF);
+    for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
+    const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
+    if(off > ROAD_W/2 + 1.2){ veh.vLong *= Math.pow(0.985, dt*60); veh.vLat *= Math.pow(0.99, dt*60); }
     applyVehicleToModel(veh, carModel, dt);
     if(running){
       if(mode==='race') raceTime+=dt;
@@ -540,7 +556,7 @@ function frame(now){
           activeGate++;
           if(activeGate>=gates.length){ endRace(true); }
           else { paintGate(gates[activeGate],'next');
-            $('#cpInfo').textContent = `بوابة ${activeGate} من ${gates.length-1}`;
+            $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length}`;
             beep(880); toast('بوابة عدت! ⏱', 700); }
         }
       }
@@ -548,7 +564,7 @@ function frame(now){
     if(veh.collided) { /* shake */ camPos.y += 0.0; }
   }
 
-  traffic.update(dt, {x:veh.pos.x, z:veh.pos.z});
+  world.update(veh.pos);
 
   // ---------- camera + render ----------
   if(mode==='menu'){ orbitCamera(dt); } else { updateCamera(dt); }
@@ -610,13 +626,14 @@ addEventListener('orientationchange', ()=>setTimeout(onResize,300));
 onResize();
 buildStageList();
 buildBestList();
-veh.reset(0,-PITCH*0.5,0);
+{ const sp=world.spawn(); veh.reset(sp.x,sp.z,sp.h); }
 applyVehicleToModel(veh, carModel, 0);
 $('#loading').style.opacity='0';
 setTimeout(()=>$('#loading').classList.add('hidden'), 420);
 requestAnimationFrame(frame);
 
 /* expose a little for debugging / tests */
-window.__game = {veh, scene, camera, renderer, startRace, startFree, STAGES,
+window.__game = {veh, scene, camera, renderer, startRace, startFree, STAGE_DEFS, world,
   setInput:(o)=>{ forcedInput = o; },
-  skipCountdown:()=>{ countdown=0.001; }};
+  skipCountdown:()=>{ countdown=0.001; },
+  get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
