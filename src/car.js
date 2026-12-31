@@ -397,8 +397,8 @@ export class Vehicle{
     // ---- body attitude (suspension rig) ----
     this.latAccel = yawRate*this.vLong + this.vLat*2.0;
     this.longAccel = (this.vLong - prevLong)/Math.max(dt,1e-4);
-    const targetRoll = clamp(-this.latAccel*0.0085, -0.10, 0.10);
-    const targetPitch = clamp(this.longAccel*0.006, -0.055, 0.055);
+    const targetRoll = clamp(-this.latAccel*0.0125, -0.145, 0.145);
+    const targetPitch = clamp(this.longAccel*0.0092, -0.078, 0.078);
     this.roll += (targetRoll-this.roll)*Math.min(1,dt*7);
     this.pitch += (targetPitch-this.pitch)*Math.min(1,dt*6);
 

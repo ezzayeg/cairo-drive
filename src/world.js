@@ -374,7 +374,16 @@ export function buildWorld(scene){
         if(!geo){ console.warn('traffic model failed to merge: '+name); return; }
         let mat = null;
         gltf.scene.traverse(o=>{ if(o.isMesh && o.material && !mat) mat = o.material; });
-        if(mat){ mat.metalness=0.25; mat.roughness=0.42; mat.envMapIntensity=1.0; }
+        if(mat){
+          // PBR + clear coat so traffic paint reflects the city like the player's car
+          mat = new THREE.MeshPhysicalMaterial({
+            map: mat.map || null,
+            color: mat.color ? mat.color.clone() : new THREE.Color(0xffffff),
+            metalness: 0.2, roughness: 0.45,
+            clearcoat: 0.85, clearcoatRoughness: 0.18,
+            envMapIntensity: 1.0
+          });
+        }
         const mesh = new THREE.InstancedMesh(geo, mat||new THREE.MeshStandardMaterial({color:0xcccccc}), movSlots+parkSlots);
         mesh.frustumCulled = false;
         mesh.castShadow = true;
