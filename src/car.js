@@ -38,6 +38,7 @@ export function roundedBox(w,h,d,r,seg=10){
 }
 
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const WHEEL_R=0.39;
 
 /* ---------- car model ---------- */
 export function createCar(opts={}){
@@ -90,7 +91,7 @@ export function createCar(opts={}){
     {z: 2.12,w:0.86,yb:0.25,yt:0.65,e:2.9},
     {z: 2.26,w:0.72,yb:0.31,yt:0.53,e:2.5},
   ];
-  const WHEEL_Y=0.39, WHEEL_R=0.39;
+  const WHEEL_Y=0.39;
   const ARCHES=[{z:1.50,r:0.435},{z:-1.47,r:0.435}];
   function sampleKeys(keys,z){
     let i=0; while(i<keys.length-2 && z>keys[i+1].z) i++;

@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=4';
-import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=4';
+import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=5';
 
 /* ============================================================
    درايف كايرو — 3D city driving game
@@ -126,22 +126,21 @@ function readKeys(){
 }
 
 /* touch steering */
-const steerZone=$('#steerZone'), knob=$('#steerKnob');
-let steerStartX=0, steerId=null;
-steerZone.addEventListener('pointerdown', e=>{
-  steerId=e.pointerId; steerStartX=e.clientX; touchActive=true;
-  steerZone.setPointerCapture(e.pointerId);
-});
-steerZone.addEventListener('pointermove', e=>{
-  if(e.pointerId!==steerId) return;
-  const w = steerZone.clientWidth;
-  const dx = e.clientX - steerStartX;
-  touchSteer = clamp(dx/(w*0.34), -1, 1);
-  knob.style.transform = `translateX(calc(-50% + ${touchSteer*w*0.3}px))`;
-});
-function endSteer(e){ if(e.pointerId!==steerId) return; steerId=null; touchActive=false; touchSteer=0; knob.style.transform='translateX(-50%)'; }
-steerZone.addEventListener('pointerup', endSteer);
-steerZone.addEventListener('pointercancel', endSteer);
+const heldDirs=new Set();
+function refreshSteer(){
+  touchSteer = heldDirs.has(1) && heldDirs.has(-1) ? 0 : (heldDirs.has(1) ? 1 : (heldDirs.has(-1) ? -1 : 0));
+  touchActive = heldDirs.size>0;
+}
+for(const [sel,dir] of [['#btnLeft',-1],['#btnRight',1]]){
+  const el=$(sel); if(!el) continue;
+  const press=e=>{ e.preventDefault(); try{el.setPointerCapture(e.pointerId);}catch(_){}; el.classList.add('on'); heldDirs.add(dir); refreshSteer(); };
+  const release=()=>{ el.classList.remove('on'); heldDirs.delete(dir); refreshSteer(); };
+  el.addEventListener('pointerdown', press);
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('pointerleave', release);
+  el.addEventListener('contextmenu', e=>e.preventDefault());
+}
 
 function pedal(el, on, off){
   el.addEventListener('pointerdown', e=>{ e.preventDefault(); el.classList.add('on'); on(); });
