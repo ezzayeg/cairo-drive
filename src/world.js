@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
+import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 
 /* =========================================================
    Endless city road — segment pool with instanced geometry
@@ -250,6 +251,75 @@ export function buildWorld(scene){
   }));
   glowPts.frustumCulled=false; group.add(glowPts);
 
+  /* ---- real car models for traffic (Kenney Car Kit, CC0) ---- */
+  const MODELS = ['t0_sedan','t1_sedan','t2_sedan','t3_sports','t4_hatch','t5_suv','t6_suv','t7_van','t8_taxi'];
+  const NM = MODELS.length;
+  const PARK_MAX = 18;
+  const movSlots = 2;                       // 16 moving cars over 9 models
+  const parkSlots = Math.ceil(PARK_MAX/NM);
+  const modelMeshes = [];
+  const _mm = new THREE.Matrix4();
+  function hideSlot(mesh, i){ _mm.makeScale(0.0001,0.0001,0.0001); _mm.setPosition(0,-9999,0); mesh.setMatrixAt(i,_mm); }
+  function prepModel(gltf){
+    gltf.scene.updateMatrixWorld(true);
+    const geos=[];
+    gltf.scene.traverse(o=>{ if(o.isMesh && o.geometry){ const g=o.geometry.clone(); g.applyMatrix4(o.matrixWorld); geos.push(g); } });
+    if(!geos.length) return null;
+    // GLB attributes arrive interleaved; merge needs plain buffer attributes
+    const nonIdx = geos.map(g=>{
+      let gg = g.index ? g.toNonIndexed() : g;
+      const out = new THREE.BufferGeometry();
+      for(const key in gg.attributes){
+        const a = gg.attributes[key];
+        const arr = new Float32Array(a.count*a.itemSize);
+        for(let i=0;i<a.count;i++){
+          arr[i*a.itemSize]   = a.getX(i);
+          arr[i*a.itemSize+1] = a.getY(i);
+          if(a.itemSize>2) arr[i*a.itemSize+2] = a.getZ(i);
+          if(a.itemSize>3) arr[i*a.itemSize+3] = a.getW(i);
+        }
+        out.setAttribute(key, new THREE.BufferAttribute(arr, a.itemSize));
+      }
+      return out;
+    });
+    let merged = mergeGeometries(nonIdx, false);
+    if(!merged) merged = mergeGeometries(nonIdx.map(g=>{ g.deleteAttribute('uv1'); return g; }), false);
+    if(!merged) return null;
+    merged.computeBoundingBox();
+    const size=new THREE.Vector3(); merged.boundingBox.getSize(size);
+    if(size.x > size.z){ merged.rotateY(Math.PI/2); merged.computeBoundingBox(); merged.boundingBox.getSize(size); }
+    const targetLen = 4.5;
+    const sc = targetLen/Math.max(size.z,0.001);
+    merged.scale(sc,sc,sc);
+    merged.computeBoundingBox();
+    const bb=merged.boundingBox;
+    merged.translate(-(bb.min.x+bb.max.x)/2, -bb.min.y, -(bb.min.z+bb.max.z)/2);
+    return merged;
+  }
+  {
+    const loader = new GLTFLoader();
+    MODELS.forEach((name,i)=>{
+      loader.load('./vendor/traffic/baked/'+name+'.glb', (gltf)=>{
+        const geo = prepModel(gltf);
+        if(!geo){ console.warn('traffic model failed to merge: '+name); return; }
+        let mat = null;
+        gltf.scene.traverse(o=>{ if(o.isMesh && o.material && !mat) mat = o.material; });
+        if(mat){ mat.metalness=0.25; mat.roughness=0.42; mat.envMapIntensity=1.0; }
+        const mesh = new THREE.InstancedMesh(geo, mat||new THREE.MeshStandardMaterial({color:0xcccccc}), movSlots+parkSlots);
+        mesh.frustumCulled = false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        for(let k=0;k<movSlots+parkSlots;k++) hideSlot(mesh,k);
+        group.add(mesh);
+        modelMeshes[i] = { mesh };
+        if(modelMeshes.filter(Boolean).length === NM){
+          // real models are in: retire the blocky placeholders
+          tSedanI.visible=false; tVanI.visible=false; tTyreI.visible=false; tRimI.visible=false;
+          pBodyI.visible=false; pCabI.visible=false;
+        }
+      }, undefined, (e)=>{ console.warn('traffic model load error '+name+': '+(e&&e.message?e.message:e)); });
+    });
+  }
+
   /* moving traffic */
   const TC=16;
   const tSedanI=new THREE.InstancedMesh(carBody,pBodyMat,Math.ceil(TC/2));
@@ -298,6 +368,10 @@ export function buildWorld(scene){
   function rebuild(start){
     startIdx=start;
     colliders.length=0;
+    // clear last window's parked cars so none linger
+    if(modelMeshes.length===NM){
+      for(const mm of modelMeshes) if(mm){ for(let k=0;k<parkSlots;k++) hideSlot(mm.mesh, movSlots+k); mm.mesh.instanceMatrix.needsUpdate=true; }
+    }
     let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0;
     const bcount=[0,0,0,0];
     const colPos=glowGeo.attributes.position;
@@ -374,10 +448,19 @@ export function buildWorld(scene){
       if(s%4===2 && pi<POOL*2){
         const side=(ni%3===0)?-1:1;
         const px=mx+nx*side*(ROAD_W/2-2.6), pz=mz+nz*side*(ROAD_W/2-2.6);
-        segMatrix(pi,_m,px,0,pz,ry,1,1,1); pBodyI.setMatrixAt(pi,_m);
-        segMatrix(pi,_m,px,0,pz,ry,1,1,1); pCabI.setMatrixAt(pi,_m);
-        _c.setHex(pBodyColors[Math.floor(hash2(ni,51)*pBodyColors.length)%pBodyColors.length]);
-        pBodyI.setColorAt(pi,_c);
+        if(modelMeshes.length===NM){
+          const mm=modelMeshes[pi%NM];
+          if(mm && Math.floor(pi/NM)<parkSlots){
+            segMatrix(movSlots+Math.floor(pi/NM), _m, px,0,pz,ry,1,1,1);
+            mm.mesh.setMatrixAt(movSlots+Math.floor(pi/NM), _m);
+            mm.mesh.instanceMatrix.needsUpdate=true;
+          }
+        } else {
+          segMatrix(pi,_m,px,0,pz,ry,1,1,1); pBodyI.setMatrixAt(pi,_m);
+          segMatrix(pi,_m,px,0,pz,ry,1,1,1); pCabI.setMatrixAt(pi,_m);
+          _c.setHex(pBodyColors[Math.floor(hash2(ni,51)*pBodyColors.length)%pBodyColors.length]);
+          pBodyI.setColorAt(pi,_c);
+        }
         pi++;
       }
     }
@@ -445,15 +528,22 @@ export function buildWorld(scene){
       const px=x+nx*c.lane, pz=z+nz*c.lane;
       _q.setFromAxisAngle(UP,h);
       _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1));
-      if(c.van) tVanI.setMatrixAt(c.slot,_m); else tSedanI.setMatrixAt(c.slot,_m);
-      tTyreI.setMatrixAt(i,_m);
-      tRimI.setMatrixAt(i,_m);
+      if(modelMeshes.length===NM){
+        const mm=modelMeshes[i%NM]; if(mm) mm.mesh.setMatrixAt(Math.floor(i/NM), _m);
+      } else {
+        if(c.van) tVanI.setMatrixAt(c.slot,_m); else tSedanI.setMatrixAt(c.slot,_m);
+        tTyreI.setMatrixAt(i,_m);
+        tRimI.setMatrixAt(i,_m);
+      }
       tp[i].x=px; tp[i].z=pz;
     }
-    tSedanI.instanceMatrix.needsUpdate=true;
-    tVanI.instanceMatrix.needsUpdate=true;
-    tTyreI.instanceMatrix.needsUpdate=true;
-    tRimI.instanceMatrix.needsUpdate=true;
+    if(modelMeshes.length===NM){ for(const mm of modelMeshes) if(mm) mm.mesh.instanceMatrix.needsUpdate=true; }
+    else {
+      tSedanI.instanceMatrix.needsUpdate=true;
+      tVanI.instanceMatrix.needsUpdate=true;
+      tTyreI.instanceMatrix.needsUpdate=true;
+      tRimI.instanceMatrix.needsUpdate=true;
+    }
   }
 
   function update(pos, dt){
