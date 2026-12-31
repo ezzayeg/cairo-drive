@@ -2,7 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=31';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
-import { createPlayer } from './player.js?v=1';
+import { createPlayer } from './player.js?v=3';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/post/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/post/UnrealBloomPass.js';
@@ -787,14 +787,14 @@ const walkPos = new THREE.Vector3();
 function walkCamera(dt){
   const fwd = new THREE.Vector3(Math.sin(player.yaw),0,Math.cos(player.yaw));
   const target = new THREE.Vector3(
-    player.pos.x - fwd.x*3.6,
-    2.15,
-    player.pos.z - fwd.z*3.6
+    player.pos.x - fwd.x*4.9,
+    2.45,
+    player.pos.z - fwd.z*4.9
   );
   const k = 1-Math.exp(-dt*7);
   camPos.lerp(target, k);
   camera.position.copy(camPos);
-  const lookAt = new THREE.Vector3(player.pos.x + fwd.x*2.2, 1.45, player.pos.z + fwd.z*2.2);
+  const lookAt = new THREE.Vector3(player.pos.x + fwd.x*2.4, 1.62, player.pos.z + fwd.z*2.4);
   camLook.lerp(lookAt, 1-Math.exp(-dt*9));
   camera.lookAt(camLook);
   camera.fov = lerp(camera.fov, 60, 1-Math.exp(-dt*4));

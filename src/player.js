@@ -1,11 +1,14 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
 
-/* A small, cheap humanoid for walking around on foot.
-   Built from boxes/capsules so it costs almost nothing on a phone. */
+/* On-foot character: a real rigged, animated human (three.js examples "Vanguard").
+   The box humanoid below is only a stand-in until the glTF arrives. */
 
 export function createPlayer(scene){
   const g = new THREE.Group();
   g.visible = false;
+  const proxy = new THREE.Group();   // cheap stand-in, hidden once the glTF loads
+  g.add(proxy);
 
   const skin  = new THREE.MeshStandardMaterial({color:0xd8a273, roughness:0.75});
   const shirt = new THREE.MeshStandardMaterial({color:0x2b3d63, roughness:0.85});
@@ -16,32 +19,32 @@ export function createPlayer(scene){
   // torso
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.42, 4, 10), shirt);
   torso.position.y = 1.16; torso.scale.z = 0.78;
-  g.add(torso);
+  proxy.add(torso);
 
   // head + hair
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skin);
   head.position.y = 1.60; head.scale.z = 0.92;
-  g.add(head);
+  proxy.add(head);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.132, 14, 8, 0, Math.PI*2, 0, Math.PI*0.62), hair);
   cap.position.y = 1.612;
-  g.add(cap);
+  proxy.add(cap);
   // face: eyes, brows, nose, ears - small enough to cost nothing but stops the "ball head" read
   const eyeMat = new THREE.MeshStandardMaterial({color:0x14161a, roughness:0.4});
   const eyeGeo = new THREE.SphereGeometry(0.017, 8, 6);
   const eyeL = new THREE.Mesh(eyeGeo, eyeMat), eyeR = new THREE.Mesh(eyeGeo, eyeMat);
   eyeL.position.set(-0.045, 1.612, 0.107); eyeR.position.set(0.045, 1.612, 0.107);
-  g.add(eyeL, eyeR);
+  proxy.add(eyeL, eyeR);
   const browGeo = new THREE.BoxGeometry(0.045, 0.010, 0.012);
   const browL = new THREE.Mesh(browGeo, hair), browR = new THREE.Mesh(browGeo, hair);
   browL.position.set(-0.045, 1.637, 0.109); browR.position.set(0.045, 1.637, 0.109);
-  g.add(browL, browR);
+  proxy.add(browL, browR);
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.045, 0.030), skin);
   nose.position.set(0, 1.596, 0.116); g.add(nose);
   const earGeo = new THREE.SphereGeometry(0.026, 8, 6);
   const earL = new THREE.Mesh(earGeo, skin), earR = new THREE.Mesh(earGeo, skin);
   earL.position.set(-0.122, 1.600, 0.005); earR.position.set(0.122, 1.600, 0.005);
   earL.scale.z = 0.6; earR.scale.z = 0.6;
-  g.add(earL, earR);
+  proxy.add(earL, earR);
   // jaw + collar so the head sits on the body instead of floating on the neck
   const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.055, 0.15), skin);
   jaw.position.set(0, 1.512, 0.028); g.add(jaw);
@@ -51,7 +54,7 @@ export function createPlayer(scene){
   // neck
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.055,0.09,8), skin);
   neck.position.y = 1.475;
-  g.add(neck);
+  proxy.add(neck);
 
   function limb(mat, w, h, d){
     const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
@@ -67,7 +70,7 @@ export function createPlayer(scene){
   armL.add(armLm, handL); armR.add(armRm, handR);
   armL.position.set(-0.255, 1.36, 0);
   armR.position.set( 0.255, 1.36, 0);
-  g.add(armL, armR);
+  proxy.add(armL, armR);
 
   // legs (pivot at hip)
   const legL = new THREE.Group(), legR = new THREE.Group();
@@ -80,10 +83,39 @@ export function createPlayer(scene){
   legL.add(legLm, shinL, footL); legR.add(legRm, shinR, footR);
   legL.position.set(-0.11, 0.90, 0);
   legR.position.set( 0.11, 0.90, 0);
-  g.add(legL, legR);
+  proxy.add(legL, legR);
 
   g.traverse(o=>{ if(o.isMesh){ o.castShadow = false; o.receiveShadow = false; } });
   scene.add(g);
+
+  /* real character: rigged glTF with idle / walk / run clips */
+  let mixer = null, clip = {}, act = null, rig = null;
+  new GLTFLoader().load('../vendor/models/Soldier.glb?v=2', (gltf)=>{
+    rig = gltf.scene;
+    // the glTF is already authored at human scale in metres (feet at y=0)
+    rig.scale.setScalar(1);
+    rig.position.y = 0;
+    rig.traverse(o=>{
+      if(o.isMesh){ o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+        if(o.material){ o.material.envMapIntensity = 0.35; } }
+    });
+    g.add(rig);
+    proxy.visible = false;
+    mixer = new THREE.AnimationMixer(rig);
+    for(const c of gltf.animations) clip[c.name] = c;
+    const first = clip.Idle || gltf.animations[0];
+    if(first){ act = mixer.clipAction(first); act.play(); }
+    state.ready = true;
+  }, undefined, (e)=>{ console.warn('player model failed, keeping stand-in', e); });
+
+  function play(name, fade){
+    if(!mixer || !clip[name]) return;
+    const next = mixer.clipAction(clip[name]);
+    if(next === act) return;
+    next.reset().play();
+    if(act) act.crossFadeTo(next, fade, false);
+    act = next;
+  }
 
   const pos = new THREE.Vector3();
   const state = {
@@ -147,11 +179,21 @@ export function createPlayer(scene){
 
       // walk cycle
       const moving = Math.abs(state.speed) > 0.25;
-      state.phase += dt * (moving ? Math.abs(state.speed)*2.6 : 0);
-      const sw = moving ? Math.sin(state.phase) * Math.min(1, Math.abs(state.speed)/3.0) * 0.62 : 0;
-      legL.rotation.x =  sw; legR.rotation.x = -sw;
-      armL.rotation.x = -sw*0.8; armR.rotation.x = sw*0.8;
-      const bob = moving ? Math.abs(Math.sin(state.phase))*0.035 : 0;
+      let bob = 0;
+      if(rig){
+        if(mixer) mixer.update(dt);
+        const sp = Math.abs(state.speed);
+        if(sp > 4.6) play('Run', 0.18);
+        else if(sp > 0.3) play('Walk', 0.18);
+        else play('Idle', 0.25);
+        if(act && sp > 0.3) act.setEffectiveTimeScale(Math.max(0.55, Math.min(1.5, sp/3.1)));
+      } else {
+        state.phase += dt * (moving ? Math.abs(state.speed)*2.6 : 0);
+        const sw = moving ? Math.sin(state.phase) * Math.min(1, Math.abs(state.speed)/3.0) * 0.62 : 0;
+        legL.rotation.x =  sw; legR.rotation.x = -sw;
+        armL.rotation.x = -sw*0.8; armR.rotation.x = sw*0.8;
+        bob = moving ? Math.abs(Math.sin(state.phase))*0.035 : 0;
+      }
 
       g.position.set(pos.x, bob, pos.z);
       g.rotation.y = state.yaw + Math.PI;
