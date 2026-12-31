@@ -2,7 +2,6 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=31';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
-import { createPlayer } from './player.js?v=8';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/post/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/post/UnrealBloomPass.js';
@@ -112,7 +111,6 @@ scene.add(fill);
 /* ---------------- world ---------------- */
 const world = buildWorld(scene);
 let carModel = createCar({color:0xc21020});
-const player = createPlayer(scene);
 scene.add(carModel.root);
 const veh = new Vehicle();
 
@@ -243,30 +241,6 @@ const CAM_MODES = [
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
 
-/* ---------- نزول من العربية / ركوب ---------- */
-function distToCar(){
-  const dx=player.pos.x-veh.pos.x, dz=player.pos.z-veh.pos.z;
-  return Math.hypot(dx,dz);
-}
-function toggleOnFoot(){
-  if(mode!=='free' && mode!=='race'){ return; }
-  if(!player.onFoot){
-    if(veh.speedKmh > 6){ toast('وقّف العربية الأول 🛑'); return; }
-    player.stepOut(veh);
-    veh.vLong=0; veh.vLat=0;
-    $('#btnExit').classList.add('on');
-    $('#btnExitLabel').textContent = 'اركب';
-    toast('نزلت من العربية — امشي بالأسهم والبنزين');
-  } else {
-    if(distToCar() > 5.0){ toast('قرّب من العربية عشان تركب'); return; }
-    player.hide();
-    $('#btnExit').classList.remove('on');
-    $('#btnExitLabel').textContent = 'انزل';
-    toast('ركبت العربية 🚗');
-  }
-}
-$('#btnExit').addEventListener('click', toggleOnFoot);
-window.__toggleOnFoot = toggleOnFoot;
 $('#btnReset').addEventListener('click', ()=>{
   const i = world.nearestIndex(veh.pos.x, veh.pos.z);
   const node = world.nodes[i];
@@ -688,12 +662,7 @@ function frame(now){
   if(crashCool>0) crashCool = Math.max(0, crashCool - dt);
 
   // ---------- physics ----------
-  if(player.onFoot){
-    player.update(dt, input, world.colliders, 0);
-    veh.vLong = 0; veh.vLat = 0;
-    veh.update(dt, {steer:0,throttle:0,brake:0,handbrake:true}, world.colliders, 0);
-    applyVehicleToModel(veh, carModel, dt);
-  } else if(active){
+  if(active){
     const sub = dt>0.024?2:1;
     for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
     const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
@@ -755,7 +724,7 @@ function frame(now){
 
   // keep the shadow box centred on the player
   {
-    const focus = player.onFoot ? player.pos : veh.pos;
+    const focus = veh.pos;
     // the sun rides the street's own axis (ahead of the car, low and slightly off-centre)
     // so the asphalt catches warm light and the towers throw long shadows across it
     const sunA = veh.yaw + 0.34;
@@ -770,7 +739,6 @@ function frame(now){
 
   // ---------- camera + render ----------
   if(mode==='menu'){ orbitCamera(dt); }
-  else if(player.onFoot){ walkCamera(dt); }
   else { updateCamera(dt); }
   updateHud();
   updateAudio();
@@ -780,25 +748,6 @@ function frame(now){
   fx.style.opacity = String(sT);
 
   renderScene();
-}
-
-/* on-foot camera: behind the shoulder, low and close */
-const walkPos = new THREE.Vector3();
-function walkCamera(dt){
-  const fwd = new THREE.Vector3(Math.sin(player.yaw),0,Math.cos(player.yaw));
-  const target = new THREE.Vector3(
-    player.pos.x - fwd.x*4.9,
-    2.45,
-    player.pos.z - fwd.z*4.9
-  );
-  const k = 1-Math.exp(-dt*7);
-  camPos.lerp(target, k);
-  camera.position.copy(camPos);
-  const lookAt = new THREE.Vector3(player.pos.x + fwd.x*2.4, 1.62, player.pos.z + fwd.z*2.4);
-  camLook.lerp(lookAt, 1-Math.exp(-dt*9));
-  camera.lookAt(camLook);
-  camera.fov = lerp(camera.fov, 60, 1-Math.exp(-dt*4));
-  camera.updateProjectionMatrix();
 }
 
 /* menu showcase camera: slow orbit around the car */
@@ -882,7 +831,7 @@ requestAnimationFrame(frame);
 /* expose a little for debugging / tests */
 /* local-only test handle: never exported on the published site */
 const DEV_HOST = location.hostname==='localhost' || location.hostname==='127.0.0.1' || location.protocol==='file:';
-if(DEV_HOST) window.__game = {veh, player, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS,
+if(DEV_HOST) window.__game = {veh, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS,
   setInput:(o)=>{ forcedInput = o; },
   skipCountdown:()=>{ countdown=0.001; },
   get shake(){ return shakeT; }, get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
