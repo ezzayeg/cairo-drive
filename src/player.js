@@ -90,7 +90,7 @@ export function createPlayer(scene){
 
   /* real character: rigged glTF with idle / walk / run clips */
   let mixer = null, clip = {}, act = null, rig = null;
-  new GLTFLoader().load('../vendor/models/Soldier.glb?v=2', (gltf)=>{
+  new GLTFLoader().load('./vendor/models/Soldier.glb?v=2', (gltf)=>{
     rig = gltf.scene;
     // the glTF is already authored at human scale in metres (feet at y=0)
     rig.scale.setScalar(1);

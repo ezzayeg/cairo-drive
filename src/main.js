@@ -2,7 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=31';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
-import { createPlayer } from './player.js?v=3';
+import { createPlayer } from './player.js?v=4';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/post/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/post/UnrealBloomPass.js';
