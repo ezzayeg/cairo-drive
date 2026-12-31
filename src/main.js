@@ -97,8 +97,8 @@ scene.add(fill);
   gr.addColorStop(.38,'rgba(255,170,90,.42)'); gr.addColorStop(1,'rgba(255,140,60,0)');
   g.fillStyle=gr; g.fillRect(0,0,256,256);
   const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace;
-  const sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:.95}));
-  sunSpr.scale.set(420,420,1); sunSpr.position.set(-40,42,-640);
+  const sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, opacity:.45}));
+  sunSpr.scale.set(300,300,1); sunSpr.position.set(-40,48,-700);
   scene.add(sunSpr);
 }
 
