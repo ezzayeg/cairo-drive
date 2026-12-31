@@ -18,19 +18,57 @@ function hash2(a,b){ return hash(a*57.13 + b*3.77); }
 function cv(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
 
 function roadTexture(){
-  const c=cv(256,512), g=c.getContext('2d');
-  g.fillStyle='#191b20'; g.fillRect(0,0,256,512);
-  for(let i=0;i<9000;i++){ const x=Math.random()*256,y=Math.random()*512,a=Math.random()*0.05;
-    g.fillStyle=a<0.02?'rgba(255,255,255,'+a+')':'rgba(0,0,0,'+(a*1.7)+')'; g.fillRect(x,y,1.5,1.5); }
-  for(let i=0;i<30;i++){ g.fillStyle='rgba(150,170,210,0.03)'; g.fillRect(Math.random()*256,0,Math.random()*9+2,512); }
-  // lane dashes (two lanes each way)
-  g.fillStyle='rgba(245,240,225,.85)';
-  for(let y=0;y<512;y+=110) g.fillRect(125,y,6,60);
-  g.fillStyle='rgba(240,238,228,.55)';
-  g.fillRect(9,0,4,512); g.fillRect(243,0,4,512);
-  g.fillStyle='rgba(240,238,228,.28)';
-  g.fillRect(74,0,3,512); g.fillRect(179,0,3,512);
-  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4; t.colorSpace=THREE.SRGBColorSpace;
+  const W=512, H=1024;
+  const c=cv(W,H), g=c.getContext('2d');
+  g.fillStyle='#1a1c21'; g.fillRect(0,0,W,H);
+  // coarse aggregate
+  for(let i=0;i<26000;i++){
+    const x=Math.random()*W, y=Math.random()*H, a=Math.random()*0.06;
+    g.fillStyle = a<0.035 ? 'rgba(210,214,222,'+a+')' : 'rgba(0,0,0,'+(a*1.8)+')';
+    g.fillRect(x,y,1.6,1.6);
+  }
+  // repair patches / oil stains so it isn't a flat sheet
+  for(let i=0;i<26;i++){
+    const x=Math.random()*W, y=Math.random()*H, w=30+Math.random()*120, h=24+Math.random()*90;
+    g.fillStyle='rgba('+(Math.random()<0.5?'0,0,0':'120,128,140')+','+(0.03+Math.random()*0.05)+')';
+    g.beginPath(); g.ellipse(x,y,w/2,h/2,Math.random()*3,0,Math.PI*2); g.fill();
+  }
+  // tyre-wear strips where the wheels run
+  const wear=[70,180,330,440];
+  for(const wx of wear){
+    const gr=g.createLinearGradient(wx-26,0,wx+26,0);
+    gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(.5,'rgba(0,0,0,0.16)'); gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=gr; g.fillRect(wx-26,0,52,H);
+  }
+  // faint tar seams
+  for(let i=0;i<5;i++){
+    g.fillStyle='rgba(0,0,0,0.18)';
+    g.fillRect(0, Math.random()*H, W, 1.5);
+  }
+  // dashed lane divider (one per direction)
+  g.fillStyle='rgba(246,242,228,.9)';
+  for(let y=0;y<H;y+=220) g.fillRect(252,y,10,120);
+  // solid edge lines
+  g.fillStyle='rgba(242,240,230,.62)';
+  g.fillRect(18,0,7,H); g.fillRect(W-25,0,7,H);
+  // outer lane divider, dashed and slightly worn
+  g.fillStyle='rgba(238,236,226,.30)';
+  for(let y=60;y<H;y+=220) g.fillRect(148,y,5,96), g.fillRect(359,y,5,96);
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+
+/* greyscale roughness map so the asphalt is not uniformly glossy */
+function roadRoughness(){
+  const W=256,H=256, c=cv(W,H), g=c.getContext('2d');
+  g.fillStyle='#b4b4b4'; g.fillRect(0,0,W,H);
+  for(let i=0;i<7000;i++){
+    const a=Math.random()*0.35;
+    g.fillStyle='rgba('+(Math.random()<0.5?0:255)+','+(Math.random()<0.5?0:255)+','+(Math.random()<0.5?0:255)+','+a+')';
+    g.fillRect(Math.random()*W,Math.random()*H,2,2);
+  }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4;
   return t;
 }
 
@@ -46,8 +84,30 @@ function facadeTexture(kind, seed){
   if(kind===1){ base='#2b3038'; cols=7; rows=26; winW=0.72; winH=0.58; litChance=0.42; shopRow=true; } // office tower
   if(kind===2){ base='#4a4038'; cols=5; rows=14; winW=0.50; winH=0.46; litChance=0.30; shopRow=true; } // old block
   if(kind===3){ base='#33383f'; cols=8; rows=30; winW=0.80; winH=0.62; litChance=0.5; shopRow=false; } // glass tower
+  if(kind===4){ base='#5a4a3c'; cols=6; rows=16; winW=0.44; winH=0.40; litChance=0.26; shopRow=true; }  // brick residential
+  if(kind===5){ base='#2a2f36'; cols=9; rows=34; winW=0.86; winH=0.70; litChance=0.55; shopRow=false; } // dark glass
+  if(kind===6){ base='#6b6357'; cols=5; rows=12; winW=0.52; winH=0.50; litChance=0.22; shopRow=true; }   // low old block
 
   g.fillStyle=base; g.fillRect(0,0,W,H);
+  // street-level shopfronts: warm lit glass + awnings, so the ground floor reads as shops
+  if(shopRow){
+    const bandH=H*0.085, bandY=H-bandH;
+    g.fillStyle='#14161c'; g.fillRect(0,bandY,W,bandH);
+    const shops=4+Math.floor(r(77)*4);
+    const sw=W/shops;
+    const awn=['#a3232a','#1d6b3f','#1f4f8f','#b8862a','#6a2b6f','#2b7d7a'];
+    for(let i=0;i<shops;i++){
+      const x=i*sw;
+      const litS = r(i*13+3) > 0.25;
+      g.fillStyle = litS ? 'rgba(255,208,150,0.92)' : 'rgba(26,30,38,0.95)';
+      g.fillRect(x+sw*0.10, bandY+bandH*0.34, sw*0.80, bandH*0.62);
+      g.fillStyle = awn[Math.floor(r(i*7+1)*awn.length)%awn.length];
+      g.fillRect(x+sw*0.06, bandY+bandH*0.12, sw*0.88, bandH*0.22);
+      g.fillStyle='rgba(0,0,0,0.35)';
+      g.fillRect(x+sw*0.06, bandY+bandH*0.30, sw*0.88, bandH*0.05);
+      if(litS){ ge.fillStyle='rgba(255,190,120,0.55)'; ge.fillRect(x+sw*0.10, bandY+bandH*0.34, sw*0.80, bandH*0.62); }
+    }
+  }
   // concrete / panel noise
   for(let i=0;i<9000;i++){ g.fillStyle='rgba(255,255,255,'+r(i)*0.05+')'; g.fillRect(r(i*2)*W,r(i*3)*H,2.5,2.5); }
   for(let i=0;i<40;i++){ g.fillStyle='rgba(0,0,0,0.06)'; g.fillRect(0,r(i*7)*H,W,1.5); }
@@ -142,7 +202,7 @@ export function buildWorld(scene){
   const roadGeo=new THREE.PlaneGeometry(ROAD_W, SEG_LEN*1.02);
   roadGeo.rotateX(-Math.PI/2);
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughness:.33,metalness:.3,envMapIntensity:1.15});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughnessMap:roadRoughness(),roughness:.55,metalness:.22,envMapIntensity:1.05});
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
@@ -155,6 +215,9 @@ export function buildWorld(scene){
     {kind:1, w:22, h:58, d:20, tint:0x7d8898},
     {kind:2, w:18, h:22, d:16, tint:0x9c8b78},
     {kind:3, w:24, h:82, d:22, tint:0x8fa4c0},
+    {kind:4, w:19, h:26, d:17, tint:0xa89478},
+    {kind:5, w:25, h:96, d:23, tint:0x8090a8},
+    {kind:6, w:17, h:18, d:15, tint:0xa79c8a},
   ];
   const bldMeshes=VAR.map((v,i)=>{
     const tex=facadeTexture(v.kind, 1000+i*37);

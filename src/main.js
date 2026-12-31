@@ -222,11 +222,13 @@ function toggleOnFoot(){
     player.stepOut(veh);
     veh.vLong=0; veh.vLat=0;
     $('#btnExit').classList.add('on');
+    $('#btnExitLabel').textContent = 'اركب';
     toast('نزلت من العربية — امشي بالأسهم والبنزين');
   } else {
     if(distToCar() > 5.0){ toast('قرّب من العربية عشان تركب'); return; }
     player.hide();
     $('#btnExit').classList.remove('on');
+    $('#btnExitLabel').textContent = 'انزل';
     toast('ركبت العربية 🚗');
   }
 }
@@ -715,7 +717,7 @@ function orbitCamera(dt){
 function updateHud(){
   $('#spd').textContent = Math.round(veh.speedKmh);
   $('#hudTime').textContent = mode==='free' ? fmt(raceTime) : fmt(raceTime);
-  const g = veh.vLong>0.5 ? (Math.min(6, 1+Math.floor(veh.speedKmh/32))) : (veh.vLong<-0.5?'R':'N');
+  const g = veh.vLong>0.5 ? String(Math.min(6, 1+Math.floor(veh.speedKmh/32))) : (veh.vLong<-0.5?'R':'');
   $('#gear').textContent = g;
   drawMinimap();
 }
