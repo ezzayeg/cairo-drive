@@ -152,9 +152,14 @@ for(const [sel,dir] of [['#btnLeft',-1],['#btnRight',1]]){
 }
 
 function pedal(el, on, off){
-  el.addEventListener('pointerdown', e=>{ e.preventDefault(); el.classList.add('on'); on(); });
+  el.addEventListener('pointerdown', e=>{
+    e.preventDefault();
+    // keep the pedal held even if the thumb slides a little off the button
+    try{ el.setPointerCapture(e.pointerId); }catch(_){}
+    el.classList.add('on'); on();
+  });
   const end=()=>{ el.classList.remove('on'); off(); };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('pointerleave', end);
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
 }
 let padGas=false, padBrake=false, padHb=false;
 pedal($('#pedGas'), ()=>padGas=true, ()=>padGas=false);
