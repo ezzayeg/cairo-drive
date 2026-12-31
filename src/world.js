@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { mergeGeometries } from '../vendor/addons/BufferGeometryUtils.js';
 
 /* =========================================================
    Endless city road — segment pool with instanced geometry
@@ -180,8 +181,27 @@ export function buildWorld(scene){
   const leafMat=new THREE.MeshStandardMaterial({color:0x235c33,roughness:.9,flatShading:true});
   const leafI=new THREE.InstancedMesh(leafGeo, leafMat, POOL*2);
 
-  const carBody=new THREE.BoxGeometry(1.86,0.80,4.30);
-  const carCabin=new THREE.BoxGeometry(1.62,0.58,2.10);
+  // one traffic car = body+cabin (coloured) and wheels (dark), two draw calls total
+  function trafficGeo(){
+    const parts=[];
+    const lower=new THREE.BoxGeometry(1.84,0.56,4.24); lower.translate(0,0.62,0);
+    const nose =new THREE.BoxGeometry(1.72,0.26,1.10); nose.translate(0,0.45,1.55);
+    const tail =new THREE.BoxGeometry(1.74,0.30,0.70); tail.translate(0,0.60,-1.85);
+    const cab  =new THREE.BoxGeometry(1.56,0.52,2.10); cab.translate(0,1.12,-0.20);
+    const roof =new THREE.BoxGeometry(1.30,0.14,1.30); roof.translate(0,1.40,-0.30);
+    parts.push(lower,nose,tail,cab,roof);
+    return mergeGeometries(parts,false);
+  }
+  function trafficWheelGeo(){
+    const parts=[];
+    for(const [x,z] of [[-0.86,1.34],[0.86,1.34],[-0.86,-1.34],[0.86,-1.34]]){
+      const g=new THREE.CylinderGeometry(0.33,0.33,0.24,10);
+      g.rotateZ(Math.PI/2); g.translate(x,0.33,z); parts.push(g);
+    }
+    return mergeGeometries(parts,false);
+  }
+  const carBody=trafficGeo();
+  const carCabin=trafficWheelGeo();
   const pBodyMat=new THREE.MeshPhysicalMaterial({roughness:.3,metalness:.55,clearcoat:1,clearcoatRoughness:.14,envMapIntensity:1.1});
   const pCabMat=new THREE.MeshPhysicalMaterial({color:0x0a0e16,roughness:.1,metalness:.9,clearcoat:1,envMapIntensity:1.3});
   const pBodyI=new THREE.InstancedMesh(carBody,pBodyMat,POOL*2);
@@ -201,13 +221,14 @@ export function buildWorld(scene){
   /* moving traffic */
   const TC=16;
   const tBodyI=new THREE.InstancedMesh(carBody,pBodyMat,TC);
-  const tCabI=new THREE.InstancedMesh(carCabin,pCabMat,TC);
+  const tCabI=new THREE.InstancedMesh(carCabin,pCabMat,TC*4);
   tBodyI.frustumCulled=false; tCabI.frustumCulled=false;
   group.add(tBodyI,tCabI);
   const tCars=[];
+  const tp=[]; for(let i=0;i<TC;i++) tp.push({x:0,z:0});
   for(let i=0;i<TC;i++){
     tCars.push({
-      f: 2+hash(i*5.3)*(POOL-6),
+      f: 1.5+hash(i*5.3)*22.0,
       dir: i%2===0?1:-1,
       lane: (i%2===0?1:-1)*ROAD_W*0.21,
       speed: 13+hash(i*2.1)*11,
@@ -281,9 +302,7 @@ export function buildWorld(scene){
           }
           bi++;
           // collider
-          const halfW=Math.abs(Math.cos(ry))*bw/2 + Math.abs(Math.sin(ry))*bd/2;
-          const halfD=Math.abs(Math.sin(ry))*bw/2 + Math.abs(Math.cos(ry))*bd/2;
-          colliders.push({x0:bx-halfW,x1:bx+halfW,z0:bz-halfD,z1:bz+halfD});
+          colliders.push({x:bx,z:bz,hx:bw/2,hz:bd/2,ry});
 
           // setback / rooftop box
           if(ri<POOL*4){
@@ -374,8 +393,8 @@ export function buildWorld(scene){
       }
       c.cur += (target-c.cur)*Math.min(1,dt*3.5);
       c.f += c.dir*c.cur*dt/SEG_LEN;
-      if(c.f>POOL-2) c.f=1.5;
-      if(c.f<1) c.f=POOL-3;
+      if(c.f>24) c.f=1.5;
+      if(c.f<1.5) c.f=23.5;
       const i0=Math.min(POOL-2, Math.max(0, Math.floor(c.f)));
       const a=nodes[startIdx+i0], b=nodes[startIdx+i0+1];
       if(!a||!b) continue;
@@ -385,8 +404,9 @@ export function buildWorld(scene){
       const nx=Math.cos(a.h), nz=-Math.sin(a.h);
       const px=x+nx*c.lane, pz=z+nz*c.lane;
       _q.setFromAxisAngle(UP,h);
-      _m.compose(_v.set(px,0.70,pz),_q,_s.set(1,1,1)); tBodyI.setMatrixAt(i,_m);
-      _m.compose(_v.set(px,1.36,pz),_q,_s.set(1,1,1)); tCabI.setMatrixAt(i,_m);
+      _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1)); tBodyI.setMatrixAt(i,_m);
+      _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1)); tCabI.setMatrixAt(i,_m);
+      tp[i].x=px; tp[i].z=pz;
     }
     tBodyI.instanceMatrix.needsUpdate=true;
     tCabI.instanceMatrix.needsUpdate=true;
@@ -413,7 +433,7 @@ export function buildWorld(scene){
   function ensureNodes(n){ while(nodes.length<n) pushNode(); }
 
   return {
-    group, nodes, colliders, update, distanceToRoad, nearestIndex, ensureNodes,
+    group, nodes, colliders, update, distanceToRoad, nearestIndex, ensureNodes, trafficPositions: tp,
     get nodeCount(){ return nodes.length; },
     spawn(){ const n=nodes[2]; return {x:n.x, z:n.z, h:n.h}; }
   };

@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=4';
-import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=5';
+import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
+import { loadCar } from './carmodel.js?v=1';
 
 /* ============================================================
    درايف كايرو — 3D city driving game
@@ -90,9 +91,17 @@ scene.add(fill);
 
 /* ---------------- world ---------------- */
 const world = buildWorld(scene);
-const carModel = createCar({color:0xc21020});
+let carModel = createCar({color:0xc21020});
 scene.add(carModel.root);
 const veh = new Vehicle();
+veh.pos.x = ROAD_W*0.21;
+// upgrade to the real glTF supercar as soon as it arrives (procedural car is the fallback)
+loadCar('./vendor/models/car.glb?v=1').then(m=>{
+  scene.remove(carModel.root);
+  scene.add(m.root);
+  carModel = m;
+  applyVehicleToModel(veh, carModel, 0);
+}).catch(()=>{ /* keep the procedural car */ });
 
 /* ---------------- gates ---------------- */
 const gatePool=[];
@@ -538,6 +547,20 @@ function frame(now){
     for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
     const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
     if(off > ROAD_W/2 + 1.2){ veh.vLong *= Math.pow(0.985, dt*60); veh.vLat *= Math.pow(0.99, dt*60); }
+    // ---- bump into traffic ----
+    const tp = world.trafficPositions;
+    if(tp){
+      for(let i=0;i<tp.length;i++){
+        const t=tp[i]; if(!t) continue;
+        const dx=veh.pos.x-t.x, dz=veh.pos.z-t.z;
+        const d2=dx*dx+dz*dz;
+        if(d2 < 6.8){                       // ~2.6 m contact distance
+          const d=Math.sqrt(d2)||0.001, pen=2.6-d;
+          veh.pos.x += (dx/d)*pen; veh.pos.z += (dz/d)*pen;
+          veh.vLong *= 0.42; veh.vLat *= 0.5; veh.collided = true;
+        }
+      }
+    }
     applyVehicleToModel(veh, carModel, dt);
     if(running){
       if(mode==='race') raceTime+=dt;

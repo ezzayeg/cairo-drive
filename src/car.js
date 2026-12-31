@@ -38,7 +38,52 @@ export function roundedBox(w,h,d,r,seg=10){
 }
 
 const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
-const WHEEL_R=0.39;
+const WHEEL_R=0.345;
+const WHEEL_Y=0.345;
+const AXLE_F=1.42, AXLE_R=-1.30;
+
+export const CAR_KEYS={ WHEEL_R, WHEEL_Y, AXLE_F, AXLE_R };
+
+/* ---- side profile: one source of truth for the 2D sheet and the 3D loft ---- */
+// [z, y] with z + toward the front
+export const SIDE_TOP=[
+  [-2.33,0.790],[-2.28,0.855],[-2.15,0.890],[-1.95,0.905],[-1.55,0.925],
+  [-1.15,0.945],[-0.88,0.985],[-0.58,1.048],[-0.30,1.115],[-0.05,1.150],
+  [ 0.18,1.120],[ 0.34,1.045],[ 0.52,0.930],[ 0.75,0.820],[ 0.95,0.802],
+  [ 1.20,0.800],[ 1.60,0.795],[ 1.85,0.775],[ 2.05,0.722],[ 2.20,0.648],
+  [ 2.33,0.578]
+];
+export const SIDE_BOT=[
+  [-2.33,0.540],[-2.24,0.280],[-2.05,0.160],[-1.60,0.115],[-0.60,0.105],
+  [ 0.20,0.100],[ 1.20,0.105],[ 1.90,0.115],[ 2.26,0.150],[ 2.33,0.330]
+];
+export const WIDTH=[
+  [-2.33,0.800],[-2.20,0.940],[-1.95,1.000],[-1.30,1.030],[-0.90,1.000],
+  [-0.30,0.970],[ 0.30,0.980],[ 0.90,1.000],[ 1.20,1.020],[ 1.42,1.030],
+  [ 1.75,1.010],[ 2.05,0.960],[ 2.22,0.880],[ 2.32,0.740]
+];
+export const GLASS_Z=[-0.62,0.78];
+export function glassYAt(z){ return Math.max(0.865, topAt(z)-0.275); }
+export const ARCHES=[{z:AXLE_F,r:WHEEL_R+0.050},{z:AXLE_R,r:WHEEL_R+0.050}];
+
+function interp(keys,z){
+  if(z<=keys[0][0]) return keys[0][1];
+  const n=keys.length;
+  if(z>=keys[n-1][0]) return keys[n-1][1];
+  let i=0; while(i<n-2 && z>keys[i+1][0]) i++;
+  const t=(z-keys[i][0])/(keys[i+1][0]-keys[i][0]);
+  const t2=t*t*(3-2*t);                       // smoothstep keeps the outline fair
+  return keys[i][1]*(1-t2)+keys[i+1][1]*t2;
+}
+export function topAt(z){ return interp(SIDE_TOP,z); }
+export function botAt(z){ return Math.min(interp(SIDE_BOT,z), topAt(z)-0.05); }
+export function archTopAt(z){
+  let y=0;
+  for(const a of ARCHES){ const dz=Math.abs(z-a.z); if(dz<a.r) y=Math.max(y, WHEEL_Y+Math.sqrt(a.r*a.r-dz*dz)); }
+  return y;
+}
+export function widthAt(z){ return interp(WIDTH,z); }
+export function shoulderAt(z){ const t=topAt(z), b=botAt(z); return b+(t-b)*0.58; }
 
 /* ---------- car model ---------- */
 export function createCar(opts={}){
@@ -48,12 +93,12 @@ export function createCar(opts={}){
   root.add(body);
 
   const paint = new THREE.MeshPhysicalMaterial({
-    color, metalness:.55, roughness:.22, clearcoat:1, clearcoatRoughness:.05,
-    envMapIntensity:1.35, sheen:.2
+    color, metalness:.55, roughness:.20, clearcoat:1, clearcoatRoughness:.045,
+    envMapIntensity:1.4, sheen:.2
   });
   const glass = new THREE.MeshPhysicalMaterial({
-    color:0x080b12, metalness:1, roughness:.06, clearcoat:1, clearcoatRoughness:.03,
-    envMapIntensity:1.7
+    color:0x080b12, metalness:1, roughness:.05, clearcoat:1, clearcoatRoughness:.02,
+    envMapIntensity:1.8
   });
   const dark = new THREE.MeshStandardMaterial({color:0x0b0d11, metalness:.55, roughness:.45});
   const chrome = new THREE.MeshStandardMaterial({color:0xcfd6e2, metalness:1, roughness:.16, envMapIntensity:1.4});
@@ -62,77 +107,50 @@ export function createCar(opts={}){
   const rimDark = new THREE.MeshStandardMaterial({color:0x14171d, metalness:.6, roughness:.5});
   const lampW = new THREE.MeshStandardMaterial({color:0xffffff, emissive:0xfff3d6, emissiveIntensity:2.6, roughness:.2});
   const lampR = new THREE.MeshStandardMaterial({color:0x3a0000, emissive:0xff1a10, emissiveIntensity:1.1, roughness:.3});
+  const wellMat = new THREE.MeshStandardMaterial({color:0x07080b, roughness:.95, metalness:.05, side:THREE.DoubleSide});
 
-  const paintFlat = paint;
-
-  /* --- body: lofted cross-sections (smooth, closed-body supercar) --- */
-  const clamp01=v=>v<0?0:(v>1?1:v);
-  const cat=(p0,p1,p2,p3,t)=>{ const t2=t*t,t3=t2*t;
-    return 0.5*((2*p1)+(-p0+p2)*t+(2*p0-5*p1+4*p2-p3)*t2+(-p0+3*p1-3*p2+p3)*t3); };
-
-  // z: + front.  w: half width.  yb/yt: lower/upper surface.  e: cross-section roundness
-  const KEYS=[
-    {z:-2.24,w:0.90,yb:0.34,yt:0.74,e:3.6},
-    {z:-2.08,w:0.99,yb:0.28,yt:0.83,e:3.8},
-    {z:-1.88,w:1.04,yb:0.27,yt:0.875,e:3.9},
-    {z:-1.66,w:1.04,yb:0.24,yt:0.885,e:3.6},
-    {z:-1.47,w:1.06,yb:0.22,yt:0.885,e:3.8},
-    {z:-1.28,w:1.05,yb:0.22,yt:0.875,e:3.8},
-    {z:-1.04,w:1.03,yb:0.21,yt:0.85,e:3.8},
-    {z:-0.60,w:1.01,yb:0.20,yt:0.83,e:3.8},
-    {z:-0.10,w:0.99,yb:0.20,yt:0.80,e:3.6},
-    {z: 0.42,w:0.98,yb:0.20,yt:0.79,e:3.6},
-    {z: 0.92,w:0.985,yb:0.20,yt:0.79,e:3.6},
-    {z: 1.16,w:1.00,yb:0.23,yt:0.80,e:3.6},
-    {z: 1.32,w:1.03,yb:0.23,yt:0.815,e:3.8},
-    {z: 1.50,w:1.05,yb:0.22,yt:0.825,e:3.8},
-    {z: 1.68,w:1.02,yb:0.24,yt:0.805,e:3.6},
-    {z: 1.92,w:0.96,yb:0.26,yt:0.75,e:3.2},
-    {z: 2.12,w:0.86,yb:0.25,yt:0.65,e:2.9},
-    {z: 2.26,w:0.72,yb:0.31,yt:0.53,e:2.5},
-  ];
-  const WHEEL_Y=0.39;
-  const ARCHES=[{z:1.50,r:0.435},{z:-1.47,r:0.435}];
-  function sampleKeys(keys,z){
-    let i=0; while(i<keys.length-2 && z>keys[i+1].z) i++;
-    const k0=keys[Math.max(0,i-1)],k1=keys[i],k2=keys[i+1],k3=keys[Math.min(keys.length-1,i+2)];
-    const t=clamp01((z-k1.z)/(k2.z-k1.z));
-    const f=(a,b,c,d)=>cat(a,b,c,d,t);
-    let yb=f(k0.yb,k1.yb,k2.yb,k3.yb), yt=f(k0.yt,k1.yt,k2.yt,k3.yt);
-    for(const a of ARCHES){
-      const dz=Math.abs(z-a.z);
-      if(dz<a.r) yb=Math.max(yb, WHEEL_Y + Math.sqrt(a.r*a.r-dz*dz));
-    }
-    yb=Math.min(yb, yt-0.045);
-    return {w:f(k0.w,k1.w,k2.w,k3.w), yb, yt, e:f(k0.e,k1.e,k2.e,k3.e)};
-  }
-  function ringPts(s,n){
-    const cy=(s.yb+s.yt)/2, hh=Math.max(0.02,(s.yt-s.yb)/2), pts=[];
-    for(let i=0;i<n;i++){
-      const a=(i/n)*Math.PI*2 - Math.PI/2;
+  /* --- one lofted shell: lower body + greenhouse in a single surface --- */
+  const N=24;
+  function ringPts(z){
+    const top=topAt(z), bot=botAt(z), w=widthAt(z), sh=shoulderAt(z);
+    const cy=(top+bot)/2, hh=Math.max(0.03,(top-bot)/2);
+    const pts=[];
+    for(let i=0;i<N;i++){
+      const a=(i/N)*Math.PI*2 - Math.PI/2;
       const ca=Math.cos(a), sa=Math.sin(a);
-      const x=s.w*Math.sign(ca)*Math.pow(Math.abs(ca), 2/s.e);
-      const y=cy + hh*Math.sign(sa)*Math.pow(Math.abs(sa), 2/s.e);
+      const eUp=2.7, eLo=4.6;
+      const p = sa>=0 ? eUp : eLo;
+      let x = w*Math.sign(ca)*Math.pow(Math.abs(ca), 2/p);
+      let y = cy + hh*Math.sign(sa)*Math.pow(Math.abs(sa), 2/p);
+      if(y>sh){                                   // tumblehome: roof narrower than the shoulders
+        const u=Math.min(1,(y-sh)/(top-sh));
+        x *= 1 - 0.34*Math.pow(u,1.35);
+      }
+      const ay=archTopAt(z);                      // wheel arch: only the outer part of the floor lifts
+      if(ay>0 && y<ay){
+        const wIn=0.62, k=Math.min(1,Math.max(0,(Math.abs(x)-wIn*0.85)/Math.max(0.05,w-wIn*0.85)));
+        y = y*(1-k) + ay*k;
+      }
       pts.push([x,y]);
     }
     return pts;
   }
-  function loftGeo(keys,z0,z1,step,n){
+  function loft(z0,z1,step){
     const rings=[];
-    for(let z=z0; z<=z1+1e-6; z+=step) rings.push({z:Math.min(z,z1), s:sampleKeys(keys,Math.min(z,z1))});
+    for(let z=z0; z<=z1+1e-6; z+=step) rings.push({z:Math.min(z,z1), pts:ringPts(Math.min(z,z1))});
     const pos=[], idx=[];
-    for(const r of rings){ for(const p of ringPts(r.s,n)) pos.push(p[0],p[1],r.z); }
-    for(let i=0;i<rings.length-1;i++) for(let j=0;j<n;j++){
-      const j2=(j+1)%n;
-      const a=i*n+j, b=i*n+j2, c=(i+1)*n+j, d=(i+1)*n+j2;
+    for(const r of rings) for(const p of r.pts) pos.push(p[0],p[1],r.z);
+    for(let i=0;i<rings.length-1;i++) for(let j=0;j<N;j++){
+      const j2=(j+1)%N;
+      const a=i*N+j, b=i*N+j2, c=(i+1)*N+j, d=(i+1)*N+j2;
       idx.push(a,c,b, b,c,d);
     }
     const capAt=(ri,front)=>{
       const r=rings[ri], ci=pos.length/3;
-      pos.push(0,(r.s.yb+r.s.yt)/2, r.z);
-      for(let j=0;j<n;j++){ const j2=(j+1)%n;
-        if(front) idx.push(ci, ri*n+j2, ri*n+j);
-        else      idx.push(ci, ri*n+j, ri*n+j2);
+      pos.push(0,(topAt(r.z)+botAt(r.z))/2, r.z);
+      for(let j=0;j<N;j++){ const j2=(j+1)%N;
+        if(front) idx.push(ci, ri*N+j2, ri*N+j);
+        else      idx.push(ci, ri*N+j, ri*N+j2);
       }
     };
     capAt(rings.length-1,true); capAt(0,false);
@@ -141,141 +159,123 @@ export function createCar(opts={}){
     g.setIndex(idx); g.computeVertexNormals(); return g;
   }
 
-  const shellGeo = loftGeo(KEYS,-2.24,2.26,0.055,22);
-  const shellMesh = new THREE.Mesh(shellGeo, paint);
-  body.add(shellMesh);
-
-  /* --- greenhouse: painted roof + glass, one smooth surface --- */
-  const CAB=[
-    {z:-1.54,w:0.60,yb:0.82,yt:0.87,e:2.6},
-    {z:-1.30,w:0.72,yb:0.81,yt:1.00,e:2.8},
-    {z:-1.02,w:0.80,yb:0.80,yt:1.10,e:3.0},
-    {z:-0.60,w:0.835,yb:0.80,yt:1.155,e:3.2},
-    {z:-0.10,w:0.84,yb:0.80,yt:1.175,e:3.2},
-    {z: 0.30,w:0.83,yb:0.80,yt:1.16,e:3.2},
-    {z: 0.62,w:0.79,yb:0.79,yt:1.10,e:3.0},
-    {z: 0.88,w:0.70,yb:0.78,yt:0.96,e:2.8},
-    {z: 1.06,w:0.60,yb:0.77,yt:0.815,e:2.6},
-  ];
+  const shellGeo = loft(-2.31,2.30,0.05);
   {
-    const g = loftGeo(CAB,-1.54,1.06,0.05,20);
-    const p=g.attributes.position, ix=g.index.array;
-    const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),N=new THREE.Vector3();
+    const p=shellGeo.attributes.position, ix=shellGeo.index.array;
+    const A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),Nv=new THREE.Vector3();
     const roofI=[], glassI=[];
     for(let i=0;i<ix.length;i+=3){
       A.fromBufferAttribute(p,ix[i]); B.fromBufferAttribute(p,ix[i+1]); C.fromBufferAttribute(p,ix[i+2]);
-      N.subVectors(B,A).cross(C.clone().sub(A)).normalize();
-      (N.y>0.60?roofI:glassI).push(ix[i],ix[i+1],ix[i+2]);
+      Nv.subVectors(B,A).cross(C.clone().sub(A)).normalize();
+      const zc=(A.z+B.z+C.z)/3, yc=(A.y+B.y+C.y)/3;
+      const inCab = zc>GLASS_Z[0] && zc<GLASS_Z[1] && yc>glassYAt(zc);
+      const isRoof = Nv.y>0.58 && zc<0.26;
+      (inCab && !isRoof ? glassI : roofI).push(ix[i],ix[i+1],ix[i+2]);
     }
     const mk=(list,mat)=>{ const gg=new THREE.BufferGeometry();
       gg.setAttribute('position',p); gg.setIndex(list); gg.computeVertexNormals();
       const m=new THREE.Mesh(gg,mat); body.add(m); return m; };
-    mk(roofI, paintFlat);
+    mk(roofI, paint);
     mk(glassI, glass);
   }
 
-  /* --- engine deck, vents, intakes --- */
-  const deck=new THREE.Mesh(roundedBox(1.42,0.10,0.72,0.05,6), paintFlat);
-  deck.position.set(0,0.875,-1.86); deck.rotation.x=-0.04; body.add(deck);
+  /* --- rear deck slats + side gills --- */
   for(let i=0;i<4;i++){
-    const slat=new THREE.Mesh(new THREE.BoxGeometry(1.18,0.035,0.055), dark);
-    slat.position.set(0,0.925,-1.72-i*0.10); body.add(slat);
+    const slat=new THREE.Mesh(new THREE.BoxGeometry(1.10,0.03,0.05), dark);
+    slat.position.set(0,topAt(-1.86-i*0.10)+0.002,-1.86-i*0.10); body.add(slat);
   }
   for(const s2 of [-1,1]){
     for(let k=0;k<3;k++){
-      const gill=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.035,0.46), dark);
-      gill.position.set(s2*0.985,0.545+k*0.075,-0.92); gill.rotation.z=s2*0.06; body.add(gill);
+      const gill=new THREE.Mesh(new THREE.BoxGeometry(0.03,0.032,0.42), dark);
+      gill.position.set(s2*(widthAt(-0.95)-0.02),0.50+k*0.07,-0.95); gill.rotation.z=s2*0.05; body.add(gill);
     }
-    const vent=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.022,0.34), dark);
-    vent.position.set(s2*0.44,0.808,1.30); vent.rotation.x=-0.06; body.add(vent);
+    const vent=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.02,0.30), dark);
+    vent.position.set(s2*0.42,topAt(1.28)-0.012,1.28); body.add(vent);
   }
 
-  /* --- rear wing, properly attached --- */
+  /* --- rear wing: compact, sitting on the deck --- */
   {
-    const wing=new THREE.Mesh(roundedBox(1.76,0.075,0.46,0.03,6), dark);
-    wing.position.set(0,1.245,-1.90); wing.rotation.x=0.15; body.add(wing);
+    const wz=-2.06, wy=1.075;
+    const wing=new THREE.Mesh(roundedBox(1.50,0.055,0.34,0.025,5), dark);
+    wing.position.set(0,wy,wz); wing.rotation.x=0.13; body.add(wing);
     for(const s2 of [-1,1]){
-      const fin=new THREE.Mesh(roundedBox(0.10,0.42,0.30,0.04,4), dark);
-      fin.position.set(s2*0.58,1.045,-1.90); fin.rotation.x=-0.10; body.add(fin);
-      const base=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.06,0.40), dark);
-      base.position.set(s2*0.58,0.885,-1.88); body.add(base);
-      const plate=new THREE.Mesh(roundedBox(0.04,0.20,0.46,0.02,4), dark);
-      plate.position.set(s2*0.885,1.245,-1.90); body.add(plate);
+      const plate=new THREE.Mesh(roundedBox(0.03,0.14,0.32,0.015,4), dark);
+      plate.position.set(s2*0.75,wy+0.02,wz); body.add(plate);
+      const fin=new THREE.Mesh(roundedBox(0.06,0.24,0.20,0.02,4), dark);
+      fin.position.set(s2*0.46,wy-0.13,wz+0.02); fin.rotation.x=-0.16; body.add(fin);
     }
   }
 
   /* --- bumpers, skirts, splitter, diffuser --- */
-  const grille=new THREE.Mesh(roundedBox(0.86,0.13,0.08,0.03,4), dark);
-  grille.position.set(0,0.40,2.245); body.add(grille);
-  const splitter=new THREE.Mesh(roundedBox(1.72,0.06,0.50,0.03,4), dark);
-  splitter.position.set(0,0.185,2.14); body.add(splitter);
-  const diffuser=new THREE.Mesh(roundedBox(1.46,0.16,0.34,0.04,4), dark);
-  diffuser.position.set(0,0.235,-2.16); body.add(diffuser);
+  const grille=new THREE.Mesh(roundedBox(0.80,0.11,0.07,0.03,4), dark);
+  grille.position.set(0,0.42,2.300); body.add(grille);
+  const splitter=new THREE.Mesh(roundedBox(1.76,0.05,0.34,0.025,4), dark);
+  splitter.position.set(0,0.135,2.26); body.add(splitter);
+  const diffuser=new THREE.Mesh(roundedBox(1.50,0.14,0.30,0.04,4), dark);
+  diffuser.position.set(0,0.225,-2.20); body.add(diffuser);
   for(const s of [-1,1]){
-    const skirt=new THREE.Mesh(roundedBox(0.09,0.14,1.9,0.04,4), dark);
-    skirt.position.set(s*0.985,0.215,-0.10); body.add(skirt);
+    const skirt=new THREE.Mesh(roundedBox(0.08,0.11,1.7,0.03,4), dark);
+    skirt.position.set(s*(widthAt(-0.15)-0.03),0.185,-0.15); body.add(skirt);
   }
 
   /* --- mirrors --- */
   for(const s of [-1,1]){
-    const arm=new THREE.Mesh(new THREE.BoxGeometry(0.20,0.045,0.045), dark);
-    arm.position.set(s*0.90,1.02,0.80); body.add(arm);
-    const mir=new THREE.Mesh(roundedBox(0.19,0.085,0.11,0.03,4), paintFlat);
-    mir.position.set(s*1.01,1.00,0.78); body.add(mir);
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.04,0.04), dark);
+    arm.position.set(s*0.94,0.905,0.60); body.add(arm);
+    const mir=new THREE.Mesh(roundedBox(0.17,0.075,0.10,0.03,4), paint);
+    mir.position.set(s*1.02,0.885,0.58); body.add(mir);
   }
 
   /* --- lights --- */
-  const hlGeo=roundedBox(0.34,0.055,0.11,0.025,4);
+  const hlGeo=roundedBox(0.32,0.05,0.10,0.02,4);
   for(const s of [-1,1]){
-    const hl=new THREE.Mesh(hlGeo, lampW); hl.position.set(s*0.56,0.585,2.16); hl.rotation.x=-0.16; hl.rotation.z=s*0.12; body.add(hl);
-    const tl=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.055,0.04), lampR);
-    tl.position.set(s*0.50,0.735,-2.225); body.add(tl);
-    const ex=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.15,10), chrome);
-    ex.rotation.x=Math.PI/2; ex.position.set(s*0.34,0.335,-2.20); body.add(ex);
+    const hl=new THREE.Mesh(hlGeo, lampW); hl.position.set(s*0.58,0.640,2.245); hl.rotation.x=-0.20; hl.rotation.z=s*0.10; body.add(hl);
+    const tl=new THREE.Mesh(new THREE.BoxGeometry(0.32,0.05,0.035), lampR);
+    tl.position.set(s*0.52,0.800,-2.320); body.add(tl);
+    const ex=new THREE.Mesh(new THREE.CylinderGeometry(0.070,0.070,0.13,10), chrome);
+    ex.rotation.x=Math.PI/2; ex.position.set(s*0.30,0.38,-2.315); body.add(ex);
   }
-  const bar=new THREE.Mesh(new THREE.BoxGeometry(0.56,0.030,0.04), lampR);
-  bar.position.set(0,0.735,-2.228); body.add(bar);
+  const bar=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.028,0.035), lampR);
+  bar.position.set(0,0.800,-2.323); body.add(bar);
 
-  const glowMat=new THREE.SpriteMaterial({map:shadowTexture(),color:0xfff0cf,transparent:true,opacity:.32,blending:THREE.AdditiveBlending,depthWrite:false});
+  const glowMat=new THREE.SpriteMaterial({map:shadowTexture(),color:0xfff0cf,transparent:true,opacity:.30,blending:THREE.AdditiveBlending,depthWrite:false});
   for(const s of [-1,1]){
-    const sp=new THREE.Sprite(glowMat.clone()); sp.scale.set(1.3,1.3,1);
-    sp.position.set(s*0.52,0.60,2.19); body.add(sp);
+    const sp=new THREE.Sprite(glowMat.clone()); sp.scale.set(1.2,1.2,1);
+    sp.position.set(s*0.56,0.645,2.30); body.add(sp);
   }
 
   /* --- wheels --- */
-  const tyreGeo = new THREE.CylinderGeometry(WHEEL_R,WHEEL_R,0.30,22,1);
-  const hubGeo  = new THREE.CylinderGeometry(0.095,0.095,0.28,10,1);
-  const discGeo = new THREE.CylinderGeometry(0.225,0.225,0.24,14,1);
-  const spokeGeo= new THREE.BoxGeometry(0.05,0.19,0.042);
+  const WX=0.775, WW=0.285;
+  const tyreGeo = new THREE.CylinderGeometry(WHEEL_R,WHEEL_R,WW,22,1);
+  const hubGeo  = new THREE.CylinderGeometry(0.090,0.090,WW-0.01,10,1);
+  const discGeo = new THREE.CylinderGeometry(0.215,0.215,WW-0.03,14,1);
+  const spokeGeo= new THREE.BoxGeometry(0.045,0.175,0.038);
+  const wellGeo = new THREE.CylinderGeometry(WHEEL_R+0.012,WHEEL_R+0.012,0.52,18,1,true);
   const wheels=[];
   for(let i=0;i<4;i++){
     const front = i<2;
     const sx = (i%2===0? -1: 1);
-    const wz = front ? 1.50 : -1.47;
+    const wz = front ? AXLE_F : AXLE_R;
     const pivot = new THREE.Group();
-    pivot.position.set(sx*0.815, WHEEL_Y, wz);
+    pivot.position.set(sx*WX, WHEEL_Y, wz);
     const spin = new THREE.Group();
     const tyre = new THREE.Mesh(tyreGeo, rubber); tyre.rotation.z=Math.PI/2;
     const disc = new THREE.Mesh(discGeo, rimDark); disc.rotation.z=Math.PI/2;
     const hub  = new THREE.Mesh(hubGeo, rimMat);  hub.rotation.z=Math.PI/2;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.255,0.026,6,20), rimMat);
-    ring.rotation.y=Math.PI/2; ring.position.x = sx*0.125;
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.205,0.019,6,18), rimMat);
-    ring2.rotation.y=Math.PI/2; ring2.position.x = sx*0.125;
-    spin.add(tyre, disc, hub, ring, ring2);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.242,0.024,6,20), rimMat);
+    ring.rotation.y=Math.PI/2; ring.position.x = sx*(WW/2-0.02);
+    spin.add(tyre, disc, hub, ring);
     for(let k=0;k<6;k++){
       const a=(k/6)*Math.PI*2;
       const sp=new THREE.Mesh(spokeGeo, rimMat);
-      sp.position.set(sx*0.125, Math.cos(a)*0.145, Math.sin(a)*0.145);
+      sp.position.set(sx*(WW/2-0.02), Math.cos(a)*0.135, Math.sin(a)*0.135);
       sp.rotation.x = -a;
       spin.add(sp);
     }
-    // brake caliper
-    const cal=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.13,0.10), new THREE.MeshStandardMaterial({color:0xb0121c,metalness:.4,roughness:.4}));
-    cal.position.set(sx*0.02, 0.10, -0.12); spin.add(cal);
-    // dark inner wheel well so the arch never shows through the car
-    const well=new THREE.Mesh(new THREE.CylinderGeometry(WHEEL_R+0.055,WHEEL_R+0.055,0.40,16,1,true), new THREE.MeshStandardMaterial({color:0x0a0b0e,roughness:.95,metalness:.05,side:THREE.DoubleSide}));
-    well.rotation.z=Math.PI/2; well.position.set(sx*0.02,0,0); spin.add(well);
+    const cal=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.12,0.09), new THREE.MeshStandardMaterial({color:0xb0121c,metalness:.4,roughness:.4}));
+    cal.position.set(sx*0.0, 0.09, -0.11); spin.add(cal);
+    const well=new THREE.Mesh(wellGeo, wellMat);
+    well.rotation.z=Math.PI/2; well.position.set(sx*0.05,0,0); spin.add(well);
     pivot.add(spin); root.add(pivot);
     wheels.push({pivot, spin, front});
   }
@@ -286,7 +286,7 @@ export function createCar(opts={}){
   sh.rotation.x=-Math.PI/2; sh.position.y=0.03; root.add(sh);
 
   root.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
-  return {root, body, wheels, shellMesh};
+  return {root, body, wheels, shellMesh: body.children[0]};
 }
 
 /* ---------- arcade physics ---------- */
@@ -362,11 +362,18 @@ export class Vehicle{
     this.collided=false;
     const rad = 1.55;
     for(const c of colliders){
-      if(this.pos.x < c.x0-rad || this.pos.x > c.x1+rad || this.pos.z < c.z0-rad || this.pos.z > c.z1+rad) continue;
-      const cx = clamp(this.pos.x, c.x0, c.x1), cz = clamp(this.pos.z, c.z0, c.z1);
-      let nx = this.pos.x-cx, nz = this.pos.z-cz;
-      let d = Math.hypot(nx,nz);
-      if(d < 1e-4){ nx = this.pos.x < (c.x0+c.x1)/2 ? -1:1; nz=0; d=1; }
+      // circle vs rotated box (OBB) — an axis-aligned box around a turned
+      // building used to reach across the road and stop the car in mid-air
+      const dx0=this.pos.x-c.x, dz0=this.pos.z-c.z;
+      if(Math.abs(dx0) > c.hx+c.hz+rad+2 || Math.abs(dz0) > c.hx+c.hz+rad+2) continue;
+      const ca=Math.cos(c.ry), sa=Math.sin(c.ry);
+      const lx=dx0*ca - dz0*sa, lz=dx0*sa + dz0*ca;
+      const cx=clamp(lx,-c.hx,c.hx), cz=clamp(lz,-c.hz,c.hz);
+      let nx0=lx-cx, nz0=lz-cz;
+      let d=Math.hypot(nx0,nz0);
+      if(d<1e-4){ nx0 = c.hx-Math.abs(lx) < c.hz-Math.abs(lz) ? (Math.sign(lx)||1) : 0;
+                  nz0 = nx0===0 ? (Math.sign(lz)||1) : 0; d=1; }
+      const nx=(nx0*ca + nz0*sa)/d, nz=(-nx0*sa + nz0*ca)/d;
       const pen = rad-d;
       if(pen>0){
         nx/=d; nz/=d;
