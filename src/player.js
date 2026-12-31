@@ -22,9 +22,31 @@ export function createPlayer(scene){
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skin);
   head.position.y = 1.60; head.scale.z = 0.92;
   g.add(head);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.129, 14, 8, 0, Math.PI*2, 0, Math.PI*0.55), hair);
-  cap.position.y = 1.61;
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.132, 14, 8, 0, Math.PI*2, 0, Math.PI*0.62), hair);
+  cap.position.y = 1.612;
   g.add(cap);
+  // face: eyes, brows, nose, ears - small enough to cost nothing but stops the "ball head" read
+  const eyeMat = new THREE.MeshStandardMaterial({color:0x14161a, roughness:0.4});
+  const eyeGeo = new THREE.SphereGeometry(0.017, 8, 6);
+  const eyeL = new THREE.Mesh(eyeGeo, eyeMat), eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+  eyeL.position.set(-0.045, 1.612, 0.107); eyeR.position.set(0.045, 1.612, 0.107);
+  g.add(eyeL, eyeR);
+  const browGeo = new THREE.BoxGeometry(0.045, 0.010, 0.012);
+  const browL = new THREE.Mesh(browGeo, hair), browR = new THREE.Mesh(browGeo, hair);
+  browL.position.set(-0.045, 1.637, 0.109); browR.position.set(0.045, 1.637, 0.109);
+  g.add(browL, browR);
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.045, 0.030), skin);
+  nose.position.set(0, 1.596, 0.116); g.add(nose);
+  const earGeo = new THREE.SphereGeometry(0.026, 8, 6);
+  const earL = new THREE.Mesh(earGeo, skin), earR = new THREE.Mesh(earGeo, skin);
+  earL.position.set(-0.122, 1.600, 0.005); earR.position.set(0.122, 1.600, 0.005);
+  earL.scale.z = 0.6; earR.scale.z = 0.6;
+  g.add(earL, earR);
+  // jaw + collar so the head sits on the body instead of floating on the neck
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.055, 0.15), skin);
+  jaw.position.set(0, 1.512, 0.028); g.add(jaw);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.095,0.05,10), shirt);
+  collar.position.y = 1.455; g.add(collar);
 
   // neck
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.055,0.09,8), skin);

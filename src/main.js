@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=29';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=31';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -238,6 +238,7 @@ const CAM_MODES = [
   {name:'مطاردة', dist:7.4, height:3.0, look:2.6, fov:62},
   {name:'قريبة',  dist:4.9, height:1.95, look:3.2, fov:68},
   {name:'عالية',  dist:9.5, height:6.4,  look:1.4, fov:58},
+  {name:'سينمائية', dist:4.2, height:0.95, look:2.4, fov:74},
 ];
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
@@ -294,7 +295,7 @@ function updateAudio(){
   const f = 48 + s*5.2 + (input.throttle>0?18:0);
   osc1.frequency.setTargetAtTime(f, actx.currentTime, 0.08);
   osc2.frequency.setTargetAtTime(f*1.51, actx.currentTime, 0.08);
-  const vol = running ? clamp(0.03 + s*0.0016 + input.throttle*0.02, 0, 0.075) : 0;
+  const vol = running ? clamp(0.020 + s*0.0010 + input.throttle*0.013, 0, 0.050) : 0;
   engGain.gain.setTargetAtTime(vol, actx.currentTime, 0.12);
 }
 
@@ -558,6 +559,17 @@ function updateCamera(dt){
     cfg.height + speedT*0.35,
     veh.pos.z - fwd.z*back
   );
+  // lift the camera when traffic is right on top of it, so a truck cannot fill half the screen
+  let lift=0;
+  const tpAll=world.trafficPositions;
+  if(tpAll){
+    for(let i=0;i<tpAll.length;i++){
+      const t=tpAll[i]; if(!t) continue;
+      const d=Math.hypot(target.x-t.x, target.z-t.z);
+      if(d<5.0) lift=Math.max(lift,(5.0-d)*0.62);
+    }
+  }
+  target.y += lift;
   // slight sideways offset from drift for drama
   const right = new THREE.Vector3(Math.cos(veh.yaw),0,-Math.sin(veh.yaw));
   target.addScaledVector(right, -veh.vLat*0.05);
