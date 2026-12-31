@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js';
-import { createCar, Vehicle, applyVehicleToModel } from './car.js';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=4';
+import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=4';
 
 /* ============================================================
    درايف كايرو — 3D city driving game
