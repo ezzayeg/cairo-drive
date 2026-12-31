@@ -21,7 +21,7 @@ function cv(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=
 function roadTexture(){
   const W=512, H=1024;
   const c=cv(W,H), g=c.getContext('2d');
-  g.fillStyle='#2b2f36'; g.fillRect(0,0,W,H);
+  g.fillStyle='#34383f'; g.fillRect(0,0,W,H);
   // coarse aggregate
   for(let i=0;i<11000;i++){
     const x=Math.random()*W, y=Math.random()*H, a=Math.random()*0.03;
@@ -271,7 +271,7 @@ export function buildWorld(scene){
   const roadGeo=new THREE.PlaneGeometry(ROAD_W, SEG_LEN*1.02);
   roadGeo.rotateX(-Math.PI/2);
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,color:0xe6dfd2,roughnessMap:roadRoughness(),roughness:1.0,metalness:0.0,envMapIntensity:.03});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,color:0xfff2e0,roughnessMap:roadRoughness(),roughness:1.0,metalness:0.0,envMapIntensity:.03});
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);

@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=25';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=27';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -74,9 +74,9 @@ const envRT = pmrem.fromEquirectangular(sky);
 scene.environment = envRT.texture;
 
 /* ---------------- lights ---------------- */
-const hemi = new THREE.HemisphereLight(0xffd2b0, 0x4a3524, 1.35);
+const hemi = new THREE.HemisphereLight(0xffd2b0, 0x4a3524, 1.5);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffb877, 1.95);
+const sun = new THREE.DirectionalLight(0xffc089, 2.7);
 sun.position.set(-120, 62, 150);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024,1024);
@@ -90,7 +90,7 @@ scene.add(sun);
 scene.add(sun.target);
 const SUN_OFF = new THREE.Vector3(-62, 58, 78);   // same sun angle as before, box follows the car
 const fill = new THREE.DirectionalLight(0x5f78c8, 0.35);
-const ambient = new THREE.AmbientLight(0x3d4a5c, 0.30);
+const ambient = new THREE.AmbientLight(0x44536a, 0.48);
 scene.add(ambient);
 fill.position.set(80, 40, -120);
 scene.add(fill);
@@ -744,6 +744,11 @@ function frame(now){
   // keep the shadow box centred on the player
   {
     const focus = player.onFoot ? player.pos : veh.pos;
+    // the sun rides the street's own axis (ahead of the car, low and slightly off-centre)
+    // so the asphalt catches warm light and the towers throw long shadows across it
+    const sunA = veh.yaw + 0.34;
+    const SUN_DIST = 150, SUN_H = 86;
+    SUN_OFF.set(Math.sin(sunA)*SUN_DIST, SUN_H, Math.cos(sunA)*SUN_DIST);
     sun.position.set(focus.x+SUN_OFF.x, SUN_OFF.y, focus.z+SUN_OFF.z);
     sun.target.position.set(focus.x, 0, focus.z);
     sun.target.updateMatrixWorld();
