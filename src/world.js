@@ -55,6 +55,13 @@ function roadTexture(){
   // outer lane divider, dashed and slightly worn
   g.fillStyle='rgba(238,236,226,.30)';
   for(let y=60;y<H;y+=220) g.fillRect(148,y,5,96), g.fillRect(359,y,5,96);
+  // ambient occlusion: the asphalt darkens where it meets the kerb
+  for(const [x0,x1] of [[0,44],[W-44,W]]){
+    const gr=g.createLinearGradient(x0,0,x1,0);
+    const dark=x0===0?1:0;
+    gr.addColorStop(dark,'rgba(0,0,0,0.55)'); gr.addColorStop(dark?0:1,'rgba(0,0,0,0)');
+    g.fillStyle=gr; g.fillRect(Math.min(x0,x1),0,Math.abs(x1-x0),H);
+  }
   const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
   t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
   return t;
@@ -78,6 +85,18 @@ function concreteTexture(){
     g.beginPath(); g.ellipse(Math.random()*W,Math.random()*H,8+Math.random()*26,6+Math.random()*18,Math.random()*3,0,Math.PI*2); g.fill();
   }
   const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+
+/* soft contact shadow: dark core fading to nothing, used under every car */
+function contactShadowTexture(){
+  const W=128, c=cv(W,W), g=c.getContext('2d');
+  const gr=g.createRadialGradient(W/2,W/2,W*0.05,W/2,W/2,W*0.5);
+  gr.addColorStop(0,'rgba(255,255,255,0.95)');
+  gr.addColorStop(0.55,'rgba(255,255,255,0.55)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,W,W);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.NoColorSpace;
   return t;
 }
 
@@ -127,7 +146,7 @@ function facadeTexture(kind, seed){
       g.fillRect(x+sw*0.06, bandY+bandH*0.12, sw*0.88, bandH*0.22);
       g.fillStyle='rgba(0,0,0,0.35)';
       g.fillRect(x+sw*0.06, bandY+bandH*0.30, sw*0.88, bandH*0.05);
-      if(litS){ ge.fillStyle='rgba(255,190,120,0.55)'; ge.fillRect(x+sw*0.10, bandY+bandH*0.34, sw*0.80, bandH*0.62); }
+      if(litS){ ge.fillStyle='rgba(255,196,130,0.85)'; ge.fillRect(x+sw*0.10, bandY+bandH*0.34, sw*0.80, bandH*0.62); }
     }
   }
   // concrete / panel noise
@@ -177,6 +196,15 @@ function facadeTexture(kind, seed){
       g.fillStyle='rgba(0,0,0,0.22)'; g.fillRect(0,y*ch+ch-3,W,3);
       g.fillStyle='rgba(255,255,255,0.06)'; g.fillRect(0,y*ch+ch,W,2);
     }
+  }
+  // grime + contact darkening at both ends of the wall (street level and parapet)
+  {
+    const grB=g.createLinearGradient(0,H,0,H*0.88);
+    grB.addColorStop(0,'rgba(0,0,0,0.50)'); grB.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=grB; g.fillRect(0,H*0.88,W,H*0.12);
+    const grT=g.createLinearGradient(0,0,0,H*0.10);
+    grT.addColorStop(0,'rgba(0,0,0,0.50)'); grT.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=grT; g.fillRect(0,0,W,H*0.10);
   }
   // ground floor: shopfronts with warm light
   if(shopRow){
@@ -536,6 +564,20 @@ export function buildWorld(scene){
   const tRimI  =new THREE.InstancedMesh(carRim,rimMat2,TC);
   tSedanI.frustumCulled=false; tVanI.frustumCulled=false; tTyreI.frustumCulled=false; tRimI.frustumCulled=false;
   group.add(tSedanI,tVanI,tTyreI,tRimI);
+
+  /* street clutter: crosswalk stripes, kerbside props, warm light spilling from shopfronts,
+     and a contact shadow under every moving car */
+  const stripeMat=new THREE.MeshStandardMaterial({color:0xe4e0d2,roughness:.86,metalness:.02});
+  const stripeI=new THREE.InstancedMesh(boxGeo,stripeMat,POOL*6);
+  stripeI.frustumCulled=false;
+  const propMat=new THREE.MeshStandardMaterial({color:0x7f858e,roughness:.72,metalness:.25});
+  const propI=new THREE.InstancedMesh(boxGeo,propMat,POOL*4);
+  propI.frustumCulled=false;
+  const shadowGeoP=new THREE.PlaneGeometry(1,1); shadowGeoP.rotateX(-Math.PI/2);
+  const shadowMatT=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.55,alphaMap:contactShadowTexture(),depthWrite:false});
+  const tShadowI=new THREE.InstancedMesh(shadowGeoP,shadowMatT,TC);
+  tShadowI.frustumCulled=false;
+  group.add(stripeI,propI,tShadowI);
   const tCars=[];
   const tp=[]; for(let i=0;i<TC;i++) tp.push({x:0,z:0});
   for(let i=0;i<TC;i++){
@@ -581,7 +623,7 @@ export function buildWorld(scene){
       for(const mm of modelMeshes) if(mm){ for(let k=0;k<parkSlots;k++) hideSlot(mm.mesh, movSlots+k); mm.mesh.instanceMatrix.needsUpdate=true; }
       for(const im of sportMeshes){ for(let k=0;k<parkSlots;k++) hideSlot(im, movSlots+k); im.instanceMatrix.needsUpdate=true; }
     }
-    let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0;
+    let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0, si=0, qi=0, wi=0;
     const bcount=[0,0,0,0];
     const colPos=glowGeo.attributes.position;
 
@@ -639,6 +681,43 @@ export function buildWorld(scene){
         }
       }
 
+      // crosswalk every 6 segments: stripes running across the carriageway
+      if(s%3===0){
+        const ux2=Math.sin(ry), uz2=Math.cos(ry);
+        const cx=mx-ux2*SEG_LEN*0.40, cz=mz-uz2*SEG_LEN*0.40;
+        const n=6;
+        for(let k=0;k<n && si<POOL*6;k++){
+          const lat=-ROAD_W/2+(k+0.5)*(ROAD_W/n);
+          segMatrix(si++,_m, cx+nx*lat, 0.04, cz+nz*lat, ry, (ROAD_W/n)*0.55, 0.03, 3.4);
+          stripeI.setMatrixAt(si-1,_m);
+        }
+      }
+      // kerbside props: bins, sign posts and a lit kiosk, alternating sides
+      if(s%3===2){
+        for(const side of [-1,1]){
+          if(qi>=POOL*4) break;
+          const kind=Math.floor(hash2(ni*23+side,17)*3);
+          const ux2=Math.sin(ry), uz2=Math.cos(ry);
+          const along=(hash2(ni+side,29)-0.5)*SEG_LEN*0.5;
+          const lat=(ROAD_W/2+2.1+hash2(ni*3+side,31)*1.4)*side;
+          const bx2=mx+nx*lat+ux2*along, bz2=mz+nz*lat+uz2*along;
+          if(kind===0){
+            segMatrix(qi++,_m, bx2,0.45,bz2, ry, 0.48,0.9,0.48);
+            propI.setMatrixAt(qi-1,_m); _c.setHex(0x2f3a34); propI.setColorAt(qi-1,_c);
+          } else if(kind===1){
+            segMatrix(qi++,_m, bx2,1.6,bz2, ry, 0.14,3.2,0.14);
+            propI.setMatrixAt(qi-1,_m); _c.setHex(0x6a7078); propI.setColorAt(qi-1,_c);
+            if(qi<POOL*4){
+              segMatrix(qi++,_m, bx2,2.9,bz2, ry, 0.10,0.9,1.5);
+              propI.setMatrixAt(qi-1,_m); _c.setHex(0x1f4f8f); propI.setColorAt(qi-1,_c);
+            }
+          } else {
+            segMatrix(qi++,_m, bx2,0.95,bz2, ry, 1.7,1.9,1.2);
+            propI.setMatrixAt(qi-1,_m); _c.setHex(0x8a6a3a); propI.setColorAt(qi-1,_c);
+          }
+        }
+      }
+
       // street lamps every other segment, alternating sides
       if(s%2===0){
         const side=(Math.floor(ni/2)%2===0)?1:-1;
@@ -682,6 +761,8 @@ export function buildWorld(scene){
     for(let i=pi;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), pBodyI.setMatrixAt(i,_m), pCabI.setMatrixAt(i,_m);
     for(let i=ri;i<POOL*4;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), roofI.setMatrixAt(i,_m);
     for(let i=gi;i<POOL*2;i++) colPos.setXYZ(i,0,-9999,0);
+    for(let i=si;i<POOL*6;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), stripeI.setMatrixAt(i,_m);
+    for(let i=qi;i<POOL*4;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), propI.setMatrixAt(i,_m);
 
     roadI.instanceMatrix.needsUpdate=true;
     kerbI.instanceMatrix.needsUpdate=true;
@@ -693,6 +774,9 @@ export function buildWorld(scene){
     pCabI.instanceMatrix.needsUpdate=true;
     if(pBodyI.instanceColor) pBodyI.instanceColor.needsUpdate=true;
     glowGeo.attributes.position.needsUpdate=true;
+    stripeI.instanceMatrix.needsUpdate=true;
+    propI.instanceMatrix.needsUpdate=true;
+    if(propI.instanceColor) propI.instanceColor.needsUpdate=true;
     for(const m of bldMeshes) m.instanceMatrix.needsUpdate=true;
     bldMeshes.forEach(m=>{ if(m.instanceColor) m.instanceColor.needsUpdate=true; });
   }
@@ -750,8 +834,13 @@ export function buildWorld(scene){
         tTyreI.setMatrixAt(i,_m);
         tRimI.setMatrixAt(i,_m);
       }
+      // contact shadow under this car
+      _q.setFromAxisAngle(UP,h);
+      _m.compose(_v.set(px,0.02,pz),_q,_s.set(2.5,1,5.6));
+      tShadowI.setMatrixAt(i,_m);
       tp[i].x=px; tp[i].z=pz;
     }
+    tShadowI.instanceMatrix.needsUpdate=true;
     if(modelMeshes.length===NM){ for(const mm of modelMeshes) if(mm) mm.mesh.instanceMatrix.needsUpdate=true; }
     else {
       tSedanI.instanceMatrix.needsUpdate=true;

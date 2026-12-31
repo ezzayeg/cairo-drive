@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=15';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=17';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -7,6 +7,7 @@ import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/post/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/post/UnrealBloomPass.js';
 import { OutputPass } from '../vendor/addons/post/OutputPass.js';
+import { ShaderPass } from '../vendor/addons/post/ShaderPass.js';
 
 /* ============================================================
    درايف كايرو — 3D city driving game
@@ -112,12 +113,37 @@ let carModel = createCar({color:0xc21020});
 const player = createPlayer(scene);
 scene.add(carModel.root);
 const veh = new Vehicle();
+
+/* soft contact shadow under the player's car so it sits on the asphalt instead of floating */
+const carShadow = (()=>{
+  const W=128, cv=document.createElement('canvas'); cv.width=cv.height=W;
+  const g=cv.getContext('2d');
+  const gr=g.createRadialGradient(W/2,W/2,W*0.06,W/2,W/2,W*0.5);
+  gr.addColorStop(0,'rgba(255,255,255,0.95)'); gr.addColorStop(0.5,'rgba(255,255,255,0.6)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,W,W);
+  const tex=new THREE.CanvasTexture(cv);
+  const geo=new THREE.PlaneGeometry(1,1); geo.rotateX(-Math.PI/2);
+  const mat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.6,alphaMap:tex,depthWrite:false});
+  const m=new THREE.Mesh(geo,mat);
+  m.scale.set(2.7,1,5.8); m.position.y=0.02; m.renderOrder=1;
+  return m;
+})();
+function attachCarShadow(m){
+  if(!m || !m.root) return;
+  if(m.root.getObjectByName('contactShadow')) return;
+  carShadow.name='contactShadow';
+  if(carShadow.parent) carShadow.parent.remove(carShadow);
+  m.root.add(carShadow);
+}
+attachCarShadow(carModel);
 veh.pos.x = ROAD_W*0.21;
 // upgrade to the real glTF supercar as soon as it arrives (procedural car is the fallback)
 loadCar('./vendor/models/car.glb?v=1').then(m=>{
   scene.remove(carModel.root);
   scene.add(m.root);
   carModel = m;
+  attachCarShadow(carModel);
   applyVehicleToModel(veh, carModel, 0);
 }).catch(()=>{ /* keep the procedural car */ });
 
@@ -557,7 +583,7 @@ function updateCamera(dt){
 
 /* ---------------- bloom (post) ---------------- */
 // the night city is all emissive windows and lamps; a light bloom is what makes them read as light
-let composer=null, bloomPass=null;
+let composer=null, bloomPass=null, gradePass=null;
 {
   composer=new EffectComposer(renderer);
   composer.setPixelRatio(DPR);
@@ -566,6 +592,31 @@ let composer=null, bloomPass=null;
   bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.50, 0.55, 0.84);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
+  // colour grade: lens vignette, faint film grain, warm highlight rolloff, edge chromatic aberration
+  gradePass=new ShaderPass({
+    uniforms:{ tDiffuse:{value:null}, uTime:{value:0} },
+    vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:[
+      'uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;',
+      'float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }',
+      'void main(){',
+      '  vec2 d=vUv-0.5; float r2=dot(d,d);',
+      '  float ab=0.0016*r2;',
+      '  vec3 col;',
+      '  col.r=texture2D(tDiffuse,vUv+d*ab).r;',
+      '  col.g=texture2D(tDiffuse,vUv).g;',
+      '  col.b=texture2D(tDiffuse,vUv-d*ab).b;',
+      '  float vig=1.0-0.62*pow(r2*1.55,1.35);',
+      '  col*=clamp(vig,0.0,1.0);',
+      '  float lum=dot(col,vec3(0.299,0.587,0.114));',
+      '  col*=mix(vec3(1.0),vec3(1.06,1.01,0.94),smoothstep(0.45,1.0,lum));',
+      '  float g=hash(vUv*vec2(1920.0,1080.0)+fract(uTime)*97.0);',
+      '  col+=(g-0.5)*0.030;',
+      '  gl_FragColor=vec4(col,1.0);',
+      '}'
+    ].join('\n')
+  });
+  gradePass.renderToScreen=true;
 }
 const renderScene = ()=>composer.render();
 
