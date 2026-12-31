@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=9';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=13';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';

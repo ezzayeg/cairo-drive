@@ -439,6 +439,84 @@ export function buildWorld(scene){
     });
   }
 
+  /* one real sports car in the mix: Khronos CarConcept (CC-BY-4.0).
+     Merged per part-role instead of per glTF material: 57 meshes / 31 materials collapse to a handful of draw calls. */
+  const sportMeshes=[];
+  const sportPos={x:0,z:0,h:0,on:false};
+  const SPORT_SLOT_CAR=13;                 // this moving car is the sports car instead of a Kenney model
+  {
+    const loader=new GLTFLoader();
+    const SKIP=/interior|engine|dash|pedal|floormat|seat|steer|mirror|emblem|badge|brake|suspension|undercarriage|logo|wiper|exhaust|grill/i;
+    const ROLE_MAT={
+      paint: ()=>new THREE.MeshPhysicalMaterial({color:0x9b111e, metalness:0.42, roughness:0.20, clearcoat:1.0, clearcoatRoughness:0.06, envMapIntensity:1.3}),
+      glass: ()=>new THREE.MeshPhysicalMaterial({color:0x0a0e14, metalness:0.0, roughness:0.05, transparent:true, opacity:0.62, envMapIntensity:1.5, clearcoat:1.0}),
+      light: ()=>new THREE.MeshStandardMaterial({color:0xfff4d6, emissive:0xffe6b0, emissiveIntensity:0.9, roughness:0.25}),
+      amber: ()=>new THREE.MeshStandardMaterial({color:0xff5a22, emissive:0x7a1e00, emissiveIntensity:0.7, roughness:0.35}),
+      plate: ()=>new THREE.MeshStandardMaterial({color:0xe9e9df, roughness:0.6}),
+      trim:  ()=>new THREE.MeshStandardMaterial({color:0x14171c, metalness:0.65, roughness:0.45}),
+      tyre:  ()=>new THREE.MeshStandardMaterial({color:0x0d0e10, roughness:0.92}),
+      rim:   ()=>new THREE.MeshStandardMaterial({color:0xb7bcc4, metalness:0.95, roughness:0.22}),
+      mech:  ()=>new THREE.MeshStandardMaterial({color:0x101216, metalness:0.5, roughness:0.6})
+    };
+    // gltfpack collapsed the car to one mesh with one primitive per material, so the material name is the only signal left
+    const PAL={ PaletteMaterial001:'glass', PaletteMaterial002:'trim', PaletteMaterial003:'trim',
+                PaletteMaterial004:'trim', PaletteMaterial005:'trim', PaletteMaterial006:'paint',
+                PaletteMaterial007:'paint', PaletteMaterial008:'amber', PaletteMaterial009:'light',
+                PaletteMaterial010:'trim', PaletteMaterial011:'mech' };
+    function roleOf(meshName, matName){
+      if(matName && PAL[matName]) return PAL[matName];
+      const n=((matName||'')+' '+(meshName||'')).toLowerCase();
+      if(/windshield|window|glass/.test(n)) return 'glass';
+      if(/headlight/.test(n)) return 'light';
+      if(/turnsignal|taillight|signal/.test(n)) return 'amber';
+      if(/license|plate/.test(n)) return 'plate';
+      if(/tireside|tire|tyre/.test(n)) return 'tyre';
+      if(/rim/.test(n)) return 'rim';
+      if(/gasket|handle|hardware/.test(n)) return 'trim';
+      if(/paint|body|door|roof|hood|panel|palette/.test(n)) return 'paint';
+      return 'mech';
+    }
+    loader.load('./vendor/models/traffic_car.glb', (gltf)=>{
+      gltf.scene.updateMatrixWorld(true);
+      const groups=new Map();
+      gltf.scene.traverse(o=>{
+        if(!o.isMesh || !o.geometry) return;
+        if(SKIP.test(o.name||'')) return;
+        const role=roleOf(o.name, o.material&&o.material.name);
+        const g=o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+        for(const k of Object.keys(g.attributes)) if(k!=='position'&&k!=='normal') g.deleteAttribute(k);
+        if(!g.attributes.normal) g.computeVertexNormals();
+        g.applyMatrix4(o.matrixWorld);
+        if(!groups.has(role)) groups.set(role,[]);
+        groups.get(role).push(g);
+      });
+      if(!groups.size){ console.warn('sport car: no meshes'); return; }
+      const box=new THREE.Box3();
+      const measure=()=>{ box.makeEmpty(); for(const geos of groups.values()) for(const g of geos){ g.computeBoundingBox(); box.union(g.boundingBox); } };
+      measure();
+      const size=new THREE.Vector3(); box.getSize(size);
+      if(size.x>size.z){                                  // model authored along X: stand it along Z like every other car
+        for(const geos of groups.values()) for(const g of geos) g.rotateY(Math.PI/2);
+        measure(); box.getSize(size);
+      }
+      const sc=4.6/Math.max(size.z,0.001);
+      const cx=(box.min.x+box.max.x)/2, cz=(box.min.z+box.max.z)/2, cy=box.min.y;
+      for(const [role,geos] of groups){
+        const merged=mergeGeometries(geos,false);
+        if(!merged) continue;
+        merged.scale(sc,sc,sc);
+        merged.translate(-cx*sc, -cy*sc, -cz*sc);
+        const im=new THREE.InstancedMesh(merged, ROLE_MAT[role]?ROLE_MAT[role]():ROLE_MAT.mech(), 2);
+        im.frustumCulled=false; im.castShadow=true; im.receiveShadow=false;
+        im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        hideSlot(im,0); hideSlot(im,1);
+        group.add(im);
+        sportMeshes.push(im);
+      }
+      console.log('sport car ready: '+sportMeshes.length+' draw calls');
+    }, undefined, (e)=>{ console.warn('sport car load error: '+(e&&e.message?e.message:e)); });
+  }
+
   /* moving traffic */
   const TC=16;
   const tSedanI=new THREE.InstancedMesh(carBody,pBodyMat,Math.ceil(TC/2));
@@ -490,6 +568,7 @@ export function buildWorld(scene){
     // clear last window's parked cars so none linger
     if(modelMeshes.length===NM){
       for(const mm of modelMeshes) if(mm){ for(let k=0;k<parkSlots;k++) hideSlot(mm.mesh, movSlots+k); mm.mesh.instanceMatrix.needsUpdate=true; }
+      for(const im of sportMeshes){ for(let k=0;k<parkSlots;k++) hideSlot(im, movSlots+k); im.instanceMatrix.needsUpdate=true; }
     }
     let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0;
     const bcount=[0,0,0,0];
@@ -648,7 +727,10 @@ export function buildWorld(scene){
       const px=x+nx*c.lane, pz=z+nz*c.lane;
       _q.setFromAxisAngle(UP,h);
       _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1));
-      if(modelMeshes.length===NM){
+      if(modelMeshes.length===NM && i===SPORT_SLOT_CAR && sportMeshes.length){
+        for(const im of sportMeshes){ im.setMatrixAt(0,_m); im.instanceMatrix.needsUpdate=true; }
+        sportPos.x=px; sportPos.z=pz; sportPos.h=h; sportPos.on=true;
+      } else if(modelMeshes.length===NM){
         const mm=modelMeshes[i%NM]; if(mm) mm.mesh.setMatrixAt(Math.floor(i/NM), _m);
       } else {
         if(c.van) tVanI.setMatrixAt(c.slot,_m); else tSedanI.setMatrixAt(c.slot,_m);
@@ -689,6 +771,7 @@ export function buildWorld(scene){
   return {
     group, nodes, colliders, update, distanceToRoad, nearestIndex, ensureNodes, trafficPositions: tp,
     get nodeCount(){ return nodes.length; },
+    sportPos,
     spawn(){ const n=nodes[2]; return {x:n.x, z:n.z, h:n.h}; }
   };
 }
