@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildCity, PITCH, ROAD_W, GRID, CITY_HALF, STAGES, gateWorldPos, makeGate } from './city.js';
+import { buildCity, buildTraffic, PITCH, ROAD_W, GRID, CITY_HALF, STAGES, gateWorldPos, makeGate } from './city.js';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js';
 
 /* ============================================================
@@ -90,6 +90,7 @@ scene.add(fill);
 
 /* ---------------- world ---------------- */
 const city = buildCity(scene);
+const traffic = buildTraffic(scene, 14);
 const carModel = createCar({color:0xc21020});
 scene.add(carModel.root);
 const veh = new Vehicle();
@@ -194,6 +195,10 @@ const CAM_MODES = [
 ];
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
+$('#btnReset').addEventListener('click', ()=>{
+  const gx = Math.round(veh.pos.x/PITCH)*PITCH, gz = Math.round(veh.pos.z/PITCH)*PITCH;
+  veh.reset(gx, gz, veh.yaw); toast('العربية رجعت للطريق');
+});
 
 /* ---------------- audio (engine) ---------------- */
 let actx=null, engGain=null, osc1=null, osc2=null, soundOn=true;
@@ -543,6 +548,8 @@ function frame(now){
     if(veh.collided) { /* shake */ camPos.y += 0.0; }
   }
 
+  traffic.update(dt, {x:veh.pos.x, z:veh.pos.z});
+
   // ---------- camera + render ----------
   if(mode==='menu'){ orbitCamera(dt); } else { updateCamera(dt); }
   updateHud();
@@ -611,4 +618,5 @@ requestAnimationFrame(frame);
 
 /* expose a little for debugging / tests */
 window.__game = {veh, scene, camera, renderer, startRace, startFree, STAGES,
-  setInput:(o)=>{ forcedInput = o; }};
+  setInput:(o)=>{ forcedInput = o; },
+  skipCountdown:()=>{ countdown=0.001; }};

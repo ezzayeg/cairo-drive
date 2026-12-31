@@ -94,7 +94,7 @@ export function buildCity(scene){
 
   /* ---- roads ---- */
   const rt=roadTexture();
-  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughness:.42,metalness:.18,envMapIntensity:.9,color:0xffffff});
+  const roadMat=new THREE.MeshStandardMaterial({map:rt,roughness:.33,metalness:.30,envMapIntensity:1.15,color:0xffffff});
   const span=(GRID*2+2)*PITCH;
   for(let i=-GRID;i<=GRID;i++){
     const t=rt.clone(); t.needsUpdate=true; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1,span/ROAD_W);
@@ -278,4 +278,66 @@ export function makeGate(){
   g.add(l,r,top,beam);
   g.userData.mat=mat; g.userData.beam=beamMat;
   return g;
+}
+
+/* ================= moving traffic ================= */
+export function buildTraffic(scene, count=14, seed=99){
+  const r=rng(seed);
+  const body=new THREE.BoxGeometry(1.86,0.80,4.30);
+  const cabin=new THREE.BoxGeometry(1.62,0.58,2.10);
+  const mat=new THREE.MeshPhysicalMaterial({roughness:.3,metalness:.5,clearcoat:1,clearcoatRoughness:.15,envMapIntensity:1.05});
+  const cabMat=new THREE.MeshPhysicalMaterial({color:0x0a0e16,roughness:.1,metalness:.9,clearcoat:1,envMapIntensity:1.3});
+  const bI=new THREE.InstancedMesh(body,mat,count);
+  const cI=new THREE.InstancedMesh(cabin,cabMat,count);
+  bI.frustumCulled=false; cI.frustumCulled=false;
+  scene.add(bI); scene.add(cI);
+  const colors=[0x2b3550,0xd9dde6,0x101216,0x8b1a1a,0x2f6b45,0x9a9ea8,0x243a63,0xc9a227];
+  const cars=[];
+  const half=CITY_HALF;
+  for(let i=0;i<count;i++){
+    const alongZ = r()<0.5;
+    const roadIdx = Math.round((r()*2-1)*GRID);
+    const dir = r()<0.5?1:-1;
+    const lane = (r()<0.5?-1:1)*ROAD_W*0.22;
+    cars.push({
+      alongZ, dir, lane,
+      fixed: roadIdx*PITCH,
+      t: (r()*2-1)*half,
+      speed: 9+r()*9,
+      cur: 9+r()*9,
+      color: colors[Math.floor(r()*colors.length)]
+    });
+  }
+  const m=new THREE.Matrix4(), q=new THREE.Quaternion(), v=new THREE.Vector3(), sc=new THREE.Vector3(1,1,1);
+  const col=new THREE.Color();
+  cars.forEach((c,i)=>{ col.setHex(c.color); bI.setColorAt(i,col); });
+  bI.instanceColor.needsUpdate=true;
+
+  function update(dt, player){
+    for(let i=0;i<cars.length;i++){
+      const c=cars[i];
+      // slow down if the player is right ahead in the same lane
+      let target=c.speed;
+      if(player){
+        const dx = c.alongZ ? (c.fixed+c.lane - player.x) : (c.t - player.x);
+        const dz = c.alongZ ? (c.t - player.z) : (c.fixed+c.lane - player.z);
+        const ahead = c.alongZ ? dz*c.dir : dx*c.dir;
+        const lateral = c.alongZ ? Math.abs(dx) : Math.abs(dz);
+        if(ahead>0 && ahead<14 && lateral<3.2) target=0;
+      }
+      c.cur += (target-c.cur)*Math.min(1,dt*3);
+      c.t += c.dir*c.cur*dt;
+      if(c.t> half) c.t=-half;
+      if(c.t<-half) c.t= half;
+      const x = c.alongZ ? c.fixed + c.lane : c.t;
+      const z = c.alongZ ? c.t : c.fixed + c.lane;
+      const ry = c.alongZ ? (c.dir>0?0:Math.PI) : (c.dir>0?Math.PI/2:-Math.PI/2);
+      q.setFromAxisAngle(new THREE.Vector3(0,1,0), ry);
+      m.compose(v.set(x,0.70,z),q,sc); bI.setMatrixAt(i,m);
+      m.compose(v.set(x,1.38,z),q,sc); cI.setMatrixAt(i,m);
+    }
+    bI.instanceMatrix.needsUpdate=true;
+    cI.instanceMatrix.needsUpdate=true;
+  }
+  return {update};
 }

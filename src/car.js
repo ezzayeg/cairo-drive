@@ -41,7 +41,7 @@ const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
 
 /* ---------- car model ---------- */
 export function createCar(opts={}){
-  const color = opts.color ?? 0xd1152a;
+  const color = opts.color ?? 0xd81b2c;
   const root = new THREE.Group();
   const body = new THREE.Group();          // suspension / roll rig
   root.add(body);
@@ -74,6 +74,7 @@ export function createCar(opts={}){
       // plan-view taper: gentle to the nose, wider haunches over the rear wheels
       let wS = 1 - 0.13*Math.pow(clamp((at-0.30)/0.70,0,1),1.9);
       wS += 0.045*Math.exp(-Math.pow((at-0.62)/0.16,2));
+      if(t<-0.62) wS *= 1 - 0.13*clamp((-t-0.62)/0.38,0,1);
       x *= wS;
       // wedge: nose sits lower than the tail
       y -= 0.075*t;
@@ -83,6 +84,8 @@ export function createCar(opts={}){
       if(y>0.06) y = 0.06 + (y-0.06)*0.52;
       // tuck the sills under
       if(y<-0.12) y = -0.12 + (y+0.12)*0.86;
+      // flatten the tail into a rear panel instead of a boat tail
+      if(z < -1.86) z = -1.86 + (z+1.86)*0.42;
       p.setXYZ(i,x,y,z);
     }
     shell.computeVertexNormals();
@@ -117,7 +120,7 @@ export function createCar(opts={}){
 
   // engine cover / rear deck
   const deck = new THREE.Mesh(roundedBox(1.58,0.16,1.10,0.06,8), paint);
-  deck.position.set(0,0.945,-1.40); deck.rotation.x = -0.10; body.add(deck);
+  deck.position.set(0,0.945,-1.34); deck.rotation.x = -0.10; body.add(deck);
 
   // side intakes
   for(const s2 of [-1,1]){
@@ -136,8 +139,8 @@ export function createCar(opts={}){
   // front splitter + rear diffuser
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.86,0.07,0.62), dark);
   splitter.position.set(0,0.20,2.06); body.add(splitter);
-  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.66,0.20,0.34), dark);
-  diffuser.position.set(0,0.22,-2.05); body.add(diffuser);
+  const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.52,0.18,0.26), dark);
+  diffuser.position.set(0,0.24,-1.99); body.add(diffuser);
 
   // side skirts
   for(const s of [-1,1]){
@@ -147,10 +150,12 @@ export function createCar(opts={}){
 
   // rear wing
   const wing = new THREE.Mesh(roundedBox(1.86,0.09,0.52,0.04,6), dark);
-  wing.position.set(0,1.24,-1.92); wing.rotation.x=0.14; body.add(wing);
+  wing.position.set(0,1.24,-1.84); wing.rotation.x=0.14; body.add(wing);
   for(const s of [-1,1]){
     const sup=new THREE.Mesh(new THREE.BoxGeometry(0.09,0.34,0.18), dark);
-    sup.position.set(s*0.70,1.06,-1.92); body.add(sup);
+    sup.position.set(s*0.70,1.06,-1.84); body.add(sup);
+    const plate=new THREE.Mesh(new THREE.BoxGeometry(0.05,0.20,0.50), dark);
+    plate.position.set(s*0.90,1.24,-1.84); body.add(plate);
   }
 
   // mirrors
@@ -165,15 +170,15 @@ export function createCar(opts={}){
   const hlGeo = roundedBox(0.44,0.085,0.14,0.035,4);
   for(const s of [-1,1]){
     const hl=new THREE.Mesh(hlGeo, lampW); hl.position.set(s*0.60,0.585,2.13); hl.rotation.x=-0.12; hl.rotation.z=s*0.10; body.add(hl);
-    const tl=new THREE.Mesh(new THREE.BoxGeometry(0.46,0.075,0.06), lampR);
-    tl.position.set(s*0.52,0.72,-2.245); body.add(tl);
+    const tl=new THREE.Mesh(new THREE.BoxGeometry(0.30,0.055,0.04), lampR);
+    tl.position.set(s*0.50,0.715,-2.075); body.add(tl);
     // exhaust
     const ex=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.16,10), chrome);
-    ex.rotation.x=Math.PI/2; ex.position.set(s*0.34,0.32,-2.18); body.add(ex);
+    ex.rotation.x=Math.PI/2; ex.position.set(s*0.34,0.34,-2.06); body.add(ex);
   }
   // rear light bar
-  const bar=new THREE.Mesh(new THREE.BoxGeometry(1.10,0.04,0.05), lampR);
-  bar.position.set(0,0.60,-2.258); body.add(bar);
+  const bar=new THREE.Mesh(new THREE.BoxGeometry(0.50,0.030,0.04), lampR);
+  bar.position.set(0,0.715,-2.078); body.add(bar);
 
   // headlight glow sprites
   const glowMat = new THREE.SpriteMaterial({map:shadowTexture(), color:0xfff0cf, transparent:true, opacity:.35, blending:THREE.AdditiveBlending, depthWrite:false});
@@ -218,8 +223,8 @@ export function createCar(opts={}){
   }
 
   /* --- soft shadow --- */
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.9,5.4),
-    new THREE.MeshBasicMaterial({map:shadowTexture(), transparent:true, depthWrite:false, opacity:.55}));
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.5,4.9),
+    new THREE.MeshBasicMaterial({map:shadowTexture(), transparent:true, depthWrite:false, opacity:.32}));
   sh.rotation.x=-Math.PI/2; sh.position.y=0.03; root.add(sh);
 
   root.traverse(o=>{ if(o.isMesh){ o.castShadow=false; o.receiveShadow=false; } });
