@@ -229,7 +229,7 @@ export function buildWorld(scene){
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
   const kerbGeo=new RoundedBoxGeometry(1,1,1,2,0.07);
-  const kerbMat=new THREE.MeshStandardMaterial({map:concreteTexture(),color:0xb9bec8,roughness:.82,metalness:.06,envMapIntensity:.5});
+  const kerbMat=new THREE.MeshStandardMaterial({map:concreteTexture(),color:0x9aa0a8,roughness:.9,metalness:.05,envMapIntensity:.35});
   const kerbI=new THREE.InstancedMesh(kerbGeo, kerbMat, POOL*2);
 
   // building variants
@@ -242,14 +242,16 @@ export function buildWorld(scene){
     {kind:5, w:25, h:96, d:23, tint:0x8090a8},
     {kind:6, w:17, h:18, d:15, tint:0xa79c8a},
   ];
+  const bldGeo=new RoundedBoxGeometry(1,1,1,2,0.055);
   const bldMeshes=VAR.map((v,i)=>{
     const tex=facadeTexture(v.kind, 1000+i*37);
     const mat=new THREE.MeshStandardMaterial({
       map:tex.map, emissiveMap:tex.em, emissive:0xffffff, emissiveIntensity:1.05,
       roughness: v.kind===3? .25 : .78, metalness: v.kind===3? .55 : .12,
-      envMapIntensity: v.kind===3? 1.2 : .5, color:v.tint
+      envMapIntensity: v.kind===3? 1.2 : .5,
+      color:new THREE.Color(v.tint).multiplyScalar(0.80)
     });
-    const m=new THREE.InstancedMesh(boxGeo, mat, POOL*2);
+    const m=new THREE.InstancedMesh(bldGeo, mat, POOL*2);
     m.frustumCulled=false;
     return m;
   });
@@ -351,7 +353,15 @@ export function buildWorld(scene){
   function prepModel(gltf){
     gltf.scene.updateMatrixWorld(true);
     const geos=[];
-    gltf.scene.traverse(o=>{ if(o.isMesh && o.geometry){ const g=o.geometry.clone(); g.applyMatrix4(o.matrixWorld); geos.push(g); } });
+    gltf.scene.traverse(o=>{
+      if(o.isMesh && o.geometry){
+        const g=o.geometry.clone();
+        const nm=(o.name||'')+' '+(o.parent&&o.parent.name||'');
+        // Kenney wheels are undersized for a real car: grow each wheel about its own centre
+        if(/wheel|tyre|tire|rim/i.test(nm)){ g.computeBoundingBox(); const c=new THREE.Vector3(); g.boundingBox.getCenter(c); g.translate(-c.x,-c.y,-c.z); g.scale(1.22,1.22,1.22); g.translate(c.x,c.y,c.z); }
+        g.applyMatrix4(o.matrixWorld); geos.push(g);
+      }
+    });
     if(!geos.length) return null;
     // GLB attributes arrive interleaved; merge needs plain buffer attributes
     const nonIdx = geos.map(g=>{
@@ -382,6 +392,9 @@ export function buildWorld(scene){
     merged.computeBoundingBox();
     const bb=merged.boundingBox;
     merged.translate(-(bb.min.x+bb.max.x)/2, -bb.min.y, -(bb.min.z+bb.max.z)/2);
+    // Kenney bodies are too wide and too tall for their length: slim them so they read as cars
+    merged.scale(0.92, 0.95, 1.0);
+    merged.translate(0, 0, 0);
     // soften the low-poly look: weld the panels and use smooth normals
     merged.deleteAttribute('normal');
     merged.deleteAttribute('tangent');
@@ -494,8 +507,9 @@ export function buildWorld(scene){
       // kerbs + sidewalk strips
       const nx=Math.cos(ry), nz=-Math.sin(ry);          // right vector
       for(const side of [-1,1]){
-        const kx=mx+nx*side*(ROAD_W/2+1.1), kz=mz+nz*side*(ROAD_W/2+1.1);
-        segMatrix(ki,_m,kx,0.16,kz,ry,2.2,0.32,SEG_LEN*1.02);
+        const KW=7.0;                                  // kerb + full pavement, so no sky shows between road and buildings
+        const kx=mx+nx*side*(ROAD_W/2+KW/2), kz=mz+nz*side*(ROAD_W/2+KW/2);
+        segMatrix(ki,_m,kx,0.14,kz,ry,KW,0.30,SEG_LEN*1.02);
         kerbI.setMatrixAt(ki++,_m);
       }
 

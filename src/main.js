@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=8';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=9';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { createPlayer } from './player.js?v=1';
@@ -17,7 +17,7 @@ const canvas = $('#gl');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:false, powerPreference:'high-performance', alpha:false});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 0.97;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 let DPR = Math.min(window.devicePixelRatio||1, 1.8);
@@ -69,10 +69,10 @@ const envRT = pmrem.fromEquirectangular(sky);
 scene.environment = envRT.texture;
 
 /* ---------------- lights ---------------- */
-const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 0.9);
+const hemi = new THREE.HemisphereLight(0xa9c0ff, 0x4a3524, 0.78);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffd0a0, 2.4);
-sun.position.set(-120, 70, 150);
+const sun = new THREE.DirectionalLight(0xffd2a8, 1.35);
+sun.position.set(-120, 105, 150);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024,1024);
 sun.shadow.camera.near = 1;
