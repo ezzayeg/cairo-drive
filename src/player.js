@@ -95,9 +95,31 @@ export function createPlayer(scene){
     // the glTF is already authored at human scale in metres (feet at y=0)
     rig.scale.setScalar(1);
     rig.position.y = 0;
+    /* civilian clothes: plain dark tee + jeans + skin, no armour texture, nothing shiny */
+    const bodyMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.94, metalness:0.0});
+    bodyMat.onBeforeCompile = (sh)=>{
+      /* tint after skinning: transformed.y is then in metres of the posed body */
+      sh.vertexShader = 'varying vec3 vTint;\n' + sh.vertexShader.replace(
+        '#include <skinning_vertex>', `#include <skinning_vertex>
+        float y = transformed.y;
+        vec3 jeans = vec3(0.165, 0.205, 0.330);
+        vec3 shirt = vec3(0.300, 0.285, 0.265);
+        vec3 skinC = vec3(0.800, 0.620, 0.470);
+        vec3 c = mix(jeans, shirt, smoothstep(0.88, 0.97, y));
+        c = mix(c, skinC, smoothstep(1.50, 1.56, y));
+        vTint = c;`);
+      sh.fragmentShader = 'varying vec3 vTint;\n' + sh.fragmentShader.replace(
+        '#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = vTint;');
+    };
     rig.traverse(o=>{
-      if(o.isMesh){ o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
-        if(o.material){ o.material.envMapIntensity = 0.35; } }
+      if(o.isMesh){
+        o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false;
+        if(/visor/i.test(o.name || '') || /visor/i.test((o.material && o.material.name) || '')){
+          o.visible = false;                 // helmet visor: gone
+        } else {
+          o.material = bodyMat;
+        }
+      }
     });
     g.add(rig);
     proxy.visible = false;
