@@ -88,6 +88,8 @@ export function loadCar(url = './vendor/models/car.glb', opts = {}){
     loader.setMeshoptDecoder(MeshoptDecoder);
     loader.load(url, (gltf) => {
       const src = gltf.scene.children[0] || gltf.scene;
+      // the exported model faces -Z; the game drives +Z, so turn it round once here
+      src.rotation.y = Math.PI;
       const root = new THREE.Group();
       const body = new THREE.Group();
       body.add(src);

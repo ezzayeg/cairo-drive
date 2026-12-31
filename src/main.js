@@ -473,6 +473,8 @@ function drawMinimap(){
 }
 
 /* ---------------- camera ---------------- */
+let shakeT = 0;                 // camera shake after a hit
+let crashCool = 0;              // so one bump is one sound
 const camPos = new THREE.Vector3(0,6,-14);
 const camLook = new THREE.Vector3();
 function updateCamera(dt){
@@ -497,6 +499,14 @@ function updateCamera(dt){
     veh.pos.z + fwd.z*cfg.look*2.2
   );
   camLook.lerp(lookAt, 1-Math.exp(-dt*8));
+  if(shakeT>0){
+    const a = shakeT*shakeT*0.55;
+    camera.position.x += (Math.random()-0.5)*a;
+    camera.position.y += (Math.random()-0.5)*a*0.8;
+    camera.position.z += (Math.random()-0.5)*a;
+    camLook.x += (Math.random()-0.5)*a*0.5;
+    camLook.y += (Math.random()-0.5)*a*0.4;
+  }
   camera.lookAt(camLook);
   camera.fov = lerp(camera.fov, cfg.fov + speedT*13, 1-Math.exp(-dt*4));
   camera.updateProjectionMatrix();
@@ -546,6 +556,9 @@ function frame(now){
     input.throttle=0; input.brake=0;
   }
 
+  if(shakeT>0) shakeT = Math.max(0, shakeT - dt*2.2);
+  if(crashCool>0) crashCool = Math.max(0, crashCool - dt);
+
   // ---------- physics ----------
   if(active){
     const sub = dt>0.024?2:1;
@@ -561,8 +574,14 @@ function frame(now){
         const d2=dx*dx+dz*dz;
         if(d2 < 6.8){                       // ~2.6 m contact distance
           const d=Math.sqrt(d2)||0.001, pen=2.6-d;
+          const closing = Math.abs(veh.vLong) + Math.abs(veh.vLat);
           veh.pos.x += (dx/d)*pen; veh.pos.z += (dz/d)*pen;
           veh.vLong *= 0.42; veh.vLat *= 0.5; veh.collided = true;
+          if(crashCool<=0 && closing>1.2){
+            shakeT = Math.min(0.85, 0.35 + closing*0.02);
+            crashCool = 0.45;
+            crashSound(Math.min(1, closing/18));
+          }
         }
       }
     }
@@ -625,6 +644,29 @@ function updateHud(){
   const g = veh.vLong>0.5 ? (Math.min(6, 1+Math.floor(veh.speedKmh/32))) : (veh.vLong<-0.5?'R':'N');
   $('#gear').textContent = g;
   drawMinimap();
+}
+
+/* ---------------- crash sound ---------------- */
+function crashSound(power){
+  if(!actx||!soundOn) return;
+  const t=actx.currentTime;
+  const len=Math.floor(actx.sampleRate*0.28);
+  const buf=actx.createBuffer(1,len,actx.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<len;i++){ const k=1-i/len; d[i]=(Math.random()*2-1)*k*k; }
+  const src=actx.createBufferSource(); src.buffer=buf;
+  const bp=actx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=1100+power*900; bp.Q.value=0.8;
+  const g=actx.createGain(); g.gain.value=0.0001;
+  src.connect(bp); bp.connect(g); g.connect(actx.destination);
+  g.gain.exponentialRampToValueAtTime(0.05+power*0.10, t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+0.26);
+  src.start(t);
+  const o=actx.createOscillator(), og=actx.createGain();
+  o.type='sine'; o.frequency.value=70;
+  og.gain.value=0.0001; o.connect(og); og.connect(actx.destination);
+  og.gain.exponentialRampToValueAtTime(0.05+power*0.09, t+0.01);
+  og.gain.exponentialRampToValueAtTime(0.0001, t+0.22);
+  o.start(t); o.stop(t+0.24);
 }
 
 /* ---------------- beeps ---------------- */

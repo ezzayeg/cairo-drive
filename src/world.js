@@ -181,31 +181,63 @@ export function buildWorld(scene){
   const leafMat=new THREE.MeshStandardMaterial({color:0x235c33,roughness:.9,flatShading:true});
   const leafI=new THREE.InstancedMesh(leafGeo, leafMat, POOL*2);
 
-  // one traffic car = body+cabin (coloured) and wheels (dark), two draw calls total
-  function trafficGeo(){
+  // ---- traffic cars: real proportions, read as a car from 20 m ----
+  // a box whose top face is pulled in, so the cabin has a sloped windscreen and roofline
+  function taperBox(w,h,d,sx,sz){
+    const g=new THREE.BoxGeometry(w,h,d,1,1,1);
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      if(p.getY(i) > 0){ p.setX(i, p.getX(i)*sx); p.setZ(i, p.getZ(i)*sz); }
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+  function sedanGeo(){
     const parts=[];
-    const lower=new THREE.BoxGeometry(1.84,0.56,4.24); lower.translate(0,0.62,0);
-    const nose =new THREE.BoxGeometry(1.72,0.26,1.10); nose.translate(0,0.45,1.55);
-    const tail =new THREE.BoxGeometry(1.74,0.30,0.70); tail.translate(0,0.60,-1.85);
-    const cab  =new THREE.BoxGeometry(1.56,0.52,2.10); cab.translate(0,1.12,-0.20);
-    const roof =new THREE.BoxGeometry(1.30,0.14,1.30); roof.translate(0,1.40,-0.30);
-    parts.push(lower,nose,tail,cab,roof);
+    const sill=new THREE.BoxGeometry(1.64,0.34,4.34); sill.translate(0,0.44,0);
+    const belt=new THREE.BoxGeometry(1.80,0.34,4.20); belt.translate(0,0.74,-0.02);
+    const hood=new THREE.BoxGeometry(1.72,0.12,1.25); hood.translate(0,0.90,1.42);
+    const boot=new THREE.BoxGeometry(1.70,0.14,0.95); boot.translate(0,0.93,-1.62);
+    const cab =taperBox(1.66,0.56,2.42,0.80,0.62); cab.translate(0,1.16,-0.10);
+    const roof=new THREE.BoxGeometry(1.30,0.06,1.36); roof.translate(0,1.45,-0.16);
+    parts.push(sill,belt,hood,boot,cab,roof);
     return mergeGeometries(parts,false);
   }
-  function trafficWheelGeo(){
+  function vanGeo(){
     const parts=[];
-    for(const [x,z] of [[-0.86,1.34],[0.86,1.34],[-0.86,-1.34],[0.86,-1.34]]){
-      const g=new THREE.CylinderGeometry(0.33,0.33,0.24,10);
-      g.rotateZ(Math.PI/2); g.translate(x,0.33,z); parts.push(g);
+    const body=new THREE.BoxGeometry(1.84,1.34,4.90); body.translate(0,1.00,-0.10);
+    const nose=taperBox(1.86,0.50,0.90,0.92,0.70); nose.translate(0,0.78,2.35);
+    const cab =taperBox(1.88,0.52,1.10,0.94,0.80); cab.translate(0,1.62,1.55);
+    const top=new THREE.BoxGeometry(1.90,0.10,4.40); top.translate(0,1.70,-0.25);
+    parts.push(body,nose,cab,top);
+    return mergeGeometries(parts,false);
+  }
+  function tyreGeo(){
+    const parts=[];
+    for(const [x,z] of [[-0.86,1.36],[0.86,1.36],[-0.86,-1.36],[0.86,-1.36]]){
+      const g=new THREE.CylinderGeometry(0.35,0.35,0.25,12);
+      g.rotateZ(Math.PI/2); g.translate(x,0.34,z); parts.push(g);
     }
     return mergeGeometries(parts,false);
   }
-  const carBody=trafficGeo();
-  const carCabin=trafficWheelGeo();
-  const pBodyMat=new THREE.MeshPhysicalMaterial({roughness:.3,metalness:.55,clearcoat:1,clearcoatRoughness:.14,envMapIntensity:1.1});
+  function rimGeo(){
+    const parts=[];
+    for(const [x,z] of [[-0.86,1.36],[0.86,1.36],[-0.86,-1.36],[0.86,-1.36]]){
+      const g=new THREE.CylinderGeometry(0.21,0.21,0.27,10);
+      g.rotateZ(Math.PI/2); g.translate(x,0.34,z); parts.push(g);
+    }
+    return mergeGeometries(parts,false);
+  }
+  const carBody=sedanGeo();
+  const carCabin=vanGeo();
+  const carTyre=tyreGeo();
+  const carRim=rimGeo();
+  const pBodyMat=new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.32,metalness:.35,clearcoat:1,clearcoatRoughness:.12,envMapIntensity:1.1});
   const pCabMat=new THREE.MeshPhysicalMaterial({color:0x0a0e16,roughness:.1,metalness:.9,clearcoat:1,envMapIntensity:1.3});
+  const tyreMat=new THREE.MeshStandardMaterial({color:0x0b0c0f,roughness:.95,metalness:.02});
+  const rimMat2=new THREE.MeshStandardMaterial({color:0x9aa3b0,roughness:.35,metalness:.85});
   const pBodyI=new THREE.InstancedMesh(carBody,pBodyMat,POOL*2);
-  const pCabI=new THREE.InstancedMesh(carCabin,pCabMat,POOL*2);
+  const pCabI=new THREE.InstancedMesh(carTyre,tyreMat,POOL*2);   // parked cars get wheels
 
   group.add(roadI,kerbI,roofI,lampI,trunkI,leafI,pBodyI,pCabI,...bldMeshes);
 
@@ -220,10 +252,12 @@ export function buildWorld(scene){
 
   /* moving traffic */
   const TC=16;
-  const tBodyI=new THREE.InstancedMesh(carBody,pBodyMat,TC);
-  const tCabI=new THREE.InstancedMesh(carCabin,pCabMat,TC*4);
-  tBodyI.frustumCulled=false; tCabI.frustumCulled=false;
-  group.add(tBodyI,tCabI);
+  const tSedanI=new THREE.InstancedMesh(carBody,pBodyMat,Math.ceil(TC/2));
+  const tVanI  =new THREE.InstancedMesh(carCabin,pCabMat,Math.floor(TC/2));
+  const tTyreI =new THREE.InstancedMesh(carTyre,tyreMat,TC);
+  const tRimI  =new THREE.InstancedMesh(carRim,rimMat2,TC);
+  tSedanI.frustumCulled=false; tVanI.frustumCulled=false; tTyreI.frustumCulled=false; tRimI.frustumCulled=false;
+  group.add(tSedanI,tVanI,tTyreI,tRimI);
   const tCars=[];
   const tp=[]; for(let i=0;i<TC;i++) tp.push({x:0,z:0});
   for(let i=0;i<TC;i++){
@@ -232,15 +266,21 @@ export function buildWorld(scene){
       dir: i%2===0?1:-1,
       lane: (i%2===0?1:-1)*ROAD_W*0.21,
       speed: 13+hash(i*2.1)*11,
-      cur: 13
+      cur: 13,
+      van: i%2===1,
+      slot: Math.floor(i/2)
     });
   }
-  const tColor=[0x1b2436,0xd6dae2,0x0d0f13,0x7e1b1b,0x2b5c44,0x8d929c,0xb99a2a,0x30364a,0xcfd3db,0x4a2b2b];
+  const tColor=[0xd8232f,0xf2f4f7,0xb9bfc9,0x1d4f9c,0x14161a,0xe8e9ec,0x8f1d22,0x2f6b45,0xd8b02a,0x5a6472];
   { const cc=new THREE.Color();
-    tCars.forEach((c,i)=>{ cc.setHex(tColor[i%tColor.length]); tBodyI.setColorAt(i,cc); }); }
-  if(tBodyI.instanceColor) tBodyI.instanceColor.needsUpdate=true;
+    tCars.forEach((c,i)=>{ cc.setHex(tColor[i%tColor.length]);
+      const pal = c.van ? [0xf2f4f7,0xb9bfc9,0x1d4f9c,0xd8b02a,0x2f6b45,0xd8232f] : tColor;
+      cc.setHex(pal[Math.floor(hash(i*3.7)*pal.length)%pal.length]);
+      if(c.van) tVanI.setColorAt(c.slot,cc); else tSedanI.setColorAt(c.slot,cc); }); }
+  if(tSedanI.instanceColor) tSedanI.instanceColor.needsUpdate=true;
+  if(tVanI.instanceColor) tVanI.instanceColor.needsUpdate=true;
 
-  const pBodyColors=[0x2b3550,0xd9dde6,0x101216,0x8b1a1a,0x2f6b45,0x9a9ea8,0xc9a227];
+  const pBodyColors=[0xd8232f,0xf2f4f7,0xb9bfc9,0x1d4f9c,0x14161a,0x8f1d22,0x2f6b45,0xd8b02a];
   const colliders=[];
 
   /* ---------- helpers ---------- */
@@ -334,8 +374,8 @@ export function buildWorld(scene){
       if(s%4===2 && pi<POOL*2){
         const side=(ni%3===0)?-1:1;
         const px=mx+nx*side*(ROAD_W/2-2.6), pz=mz+nz*side*(ROAD_W/2-2.6);
-        segMatrix(pi,_m,px,0.70,pz,ry,1,1,1); pBodyI.setMatrixAt(pi,_m);
-        segMatrix(pi,_m,px,1.36,pz,ry,1,1,1); pCabI.setMatrixAt(pi,_m);
+        segMatrix(pi,_m,px,0,pz,ry,1,1,1); pBodyI.setMatrixAt(pi,_m);
+        segMatrix(pi,_m,px,0,pz,ry,1,1,1); pCabI.setMatrixAt(pi,_m);
         _c.setHex(pBodyColors[Math.floor(hash2(ni,51)*pBodyColors.length)%pBodyColors.length]);
         pBodyI.setColorAt(pi,_c);
         pi++;
@@ -404,12 +444,16 @@ export function buildWorld(scene){
       const nx=Math.cos(a.h), nz=-Math.sin(a.h);
       const px=x+nx*c.lane, pz=z+nz*c.lane;
       _q.setFromAxisAngle(UP,h);
-      _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1)); tBodyI.setMatrixAt(i,_m);
-      _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1)); tCabI.setMatrixAt(i,_m);
+      _m.compose(_v.set(px,0,pz),_q,_s.set(1,1,1));
+      if(c.van) tVanI.setMatrixAt(c.slot,_m); else tSedanI.setMatrixAt(c.slot,_m);
+      tTyreI.setMatrixAt(i,_m);
+      tRimI.setMatrixAt(i,_m);
       tp[i].x=px; tp[i].z=pz;
     }
-    tBodyI.instanceMatrix.needsUpdate=true;
-    tCabI.instanceMatrix.needsUpdate=true;
+    tSedanI.instanceMatrix.needsUpdate=true;
+    tVanI.instanceMatrix.needsUpdate=true;
+    tTyreI.instanceMatrix.needsUpdate=true;
+    tRimI.instanceMatrix.needsUpdate=true;
   }
 
   function update(pos, dt){
