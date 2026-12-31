@@ -581,6 +581,7 @@ function frame(now){
             shakeT = Math.min(0.85, 0.35 + closing*0.02);
             crashCool = 0.45;
             crashSound(Math.min(1, closing/18));
+            window.__lastCrash = { t: performance.now(), power: +closing.toFixed(2), shake: +shakeT.toFixed(3) };
           }
         }
       }
@@ -705,4 +706,4 @@ requestAnimationFrame(frame);
 window.__game = {veh, scene, camera, renderer, startRace, startFree, STAGE_DEFS, world,
   setInput:(o)=>{ forcedInput = o; },
   skipCountdown:()=>{ countdown=0.001; },
-  get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
+  get shake(){ return shakeT; }, get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};
