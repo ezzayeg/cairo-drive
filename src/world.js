@@ -628,7 +628,8 @@ export function buildWorld(scene){
     tCars.push({
       f: 1.5+hash(i*5.3)*22.0,
       dir: i%2===0?1:-1,
-      lane: (i%2===0?1:-1)*ROAD_W*0.21,
+      /* right-hand traffic (Egypt): same-direction cars sit right of the centre line */
+      lane: (i%2===0?-1:1)*ROAD_W*0.21,
       speed: 13+hash(i*2.1)*11,
       cur: 13,
       van: i%2===1,

@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=31';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=32';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
 import { loadCar } from './carmodel.js?v=1';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
@@ -137,7 +137,7 @@ function attachCarShadow(m){
   m.root.add(carShadow);
 }
 attachCarShadow(carModel);
-veh.pos.x = ROAD_W*0.21;
+veh.pos.x = -ROAD_W*0.21;
 // upgrade to the real glTF supercar as soon as it arrives (procedural car is the fallback)
 loadCar('./vendor/models/car.glb?v=1').then(m=>{
   scene.remove(carModel.root);
@@ -370,7 +370,7 @@ $('#rotateOk').addEventListener('click', ()=>$('#rotate').classList.remove('show
 
 /* ---------------- start / stop ---------------- */
 function placeCarForStage(i){
-  const sp = world.spawn();
+  const sp = laneSpawn();
   veh.reset(sp.x, sp.z, sp.h);
   veh.vLong=0; veh.vLat=0;
 }
@@ -405,13 +405,21 @@ function startRace(i){
   $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
   buildMinimapStatic();
 }
+
+/* spawn the car in the right-hand lane, not on the centre line */
+function laneSpawn(){
+  const sp = world.spawn();
+  const R = ROAD_W*0.21;
+  return { x: sp.x - Math.cos(sp.h)*R, z: sp.z + Math.sin(sp.h)*R, h: sp.h };
+}
+
 function startFree(){
   initAudio();
   tryLandscape();
   mode='free'; paused=false; running=true; raceTime=0; runTopSpeed=0; distance=0;
   gatePool.forEach(g=>g.visible=false);
   gates=[];
-  const sp = world.spawn(); veh.reset(sp.x, sp.z, sp.h);
+  const sp = laneSpawn(); veh.reset(sp.x, sp.z, sp.h);
   show(null); $('#touch').classList.remove('hidden');
   $('#hudBest').textContent = topSpeed? Math.round(topSpeed)+' كم/س':'—';
   $('#cpInfo').textContent='سواقة حرة — اعمل اللي انت عايزه';
@@ -444,7 +452,7 @@ function goMenu(){
   $('#touch').classList.add('hidden');
   buildStageList(); buildBestList();
   show('menu');
-  const sp=world.spawn(); veh.reset(sp.x,sp.z,sp.h);
+  const sp=laneSpawn(); veh.reset(sp.x,sp.z,sp.h);
   camMode=0;
 }
 function togglePause(){
@@ -638,7 +646,10 @@ function frame(now){
   let steer = k.s;
   if(touchActive) steer = touchSteer;
   else if(gyroOn) steer = gyroSteer;
-  input.steer = clamp(steer + (k.s!==0 && (touchActive||gyroOn) ? k.s*0 : 0), -1, 1);
+  /* steer is fed to the bicycle model as +right: yaw grows toward +X, which is the
+     player's LEFT when the chase camera looks along the car's forward vector, so the
+     raw control value (right button/key = +1) is negated here. */
+  input.steer = clamp(-steer, -1, 1);
   input.throttle = clamp(Math.max(k.t, padGas?1:0),0,1);
   input.brake = clamp(Math.max(k.b, padBrake?1:0),0,1);
   input.handbrake = k.hb || padHb;
@@ -822,7 +833,7 @@ addEventListener('orientationchange', ()=>setTimeout(onResize,300));
 onResize();
 buildStageList();
 buildBestList();
-{ const sp=world.spawn(); veh.reset(sp.x,sp.z,sp.h); }
+{ const sp=laneSpawn(); veh.reset(sp.x,sp.z,sp.h); }
 applyVehicleToModel(veh, carModel, 0);
 $('#loading').style.opacity='0';
 setTimeout(()=>$('#loading').classList.add('hidden'), 420);
