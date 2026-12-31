@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeGeometries, mergeVertices } from '../vendor/addons/BufferGeometryUtils.js';
 import { GLTFLoader } from '../vendor/addons/GLTFLoader.js';
+import { RoundedBoxGeometry } from '../vendor/addons/RoundedBoxGeometry.js';
 
 /* =========================================================
    Endless city road — segment pool with instanced geometry
@@ -56,6 +57,27 @@ function roadTexture(){
   for(let y=60;y<H;y+=220) g.fillRect(148,y,5,96), g.fillRect(359,y,5,96);
   const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping;
   t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+
+/* concrete / kerb stone: beveled edge plus a real surface instead of flat grey */
+function concreteTexture(){
+  const W=256,H=256, c=cv(W,H), g=c.getContext('2d');
+  g.fillStyle='#4a4e57'; g.fillRect(0,0,W,H);
+  for(let i=0;i<14000;i++){
+    const a=Math.random()*0.09;
+    g.fillStyle = Math.random()<0.5 ? 'rgba(255,255,255,'+a+')' : 'rgba(0,0,0,'+(a*1.6)+')';
+    g.fillRect(Math.random()*W, Math.random()*H, 2, 2);
+  }
+  // expansion joints between pavement slabs
+  g.strokeStyle='rgba(0,0,0,0.35)'; g.lineWidth=2;
+  for(let y=0;y<H;y+=64){ g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke(); }
+  for(let x=0;x<W;x+=64){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,H); g.stroke(); }
+  for(let i=0;i<24;i++){
+    g.fillStyle='rgba(0,0,0,'+(0.03+Math.random()*0.05)+')';
+    g.beginPath(); g.ellipse(Math.random()*W,Math.random()*H,8+Math.random()*26,6+Math.random()*18,Math.random()*3,0,Math.PI*2); g.fill();
+  }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace;
   return t;
 }
 
@@ -206,8 +228,9 @@ export function buildWorld(scene){
   const roadI=new THREE.InstancedMesh(roadGeo, roadMat, POOL);
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
-  const kerbMat=new THREE.MeshStandardMaterial({color:0x3d414a,roughness:.85});
-  const kerbI=new THREE.InstancedMesh(boxGeo, kerbMat, POOL*2);
+  const kerbGeo=new RoundedBoxGeometry(1,1,1,2,0.07);
+  const kerbMat=new THREE.MeshStandardMaterial({map:concreteTexture(),color:0xb9bec8,roughness:.82,metalness:.06,envMapIntensity:.5});
+  const kerbI=new THREE.InstancedMesh(kerbGeo, kerbMat, POOL*2);
 
   // building variants
   const VAR=[
