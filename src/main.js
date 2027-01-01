@@ -33,31 +33,82 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 1400
 
 /* ---------------- sky + environment ---------------- */
 function skyTexture(){
-  const c = document.createElement('canvas'); c.width=1024; c.height=512;
+  const W=1024, H=512;
+  const c = document.createElement('canvas'); c.width=W; c.height=H;
   const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0,0,0,512);
-  grad.addColorStop(0.00,'#0d1730');
-  grad.addColorStop(0.34,'#2a3c66');
-  grad.addColorStop(0.52,'#6b7fa8');
-  grad.addColorStop(0.63,'#d9a173');
-  grad.addColorStop(0.70,'#ffc487');
-  grad.addColorStop(0.76,'#ffd9a6');
-  grad.addColorStop(1.00,'#2a2018');
-  g.fillStyle=grad; g.fillRect(0,0,1024,512);
-  // sun glow
-  const sunX=1024*0.62, sunY=512*0.665;
+  const R=(a,b)=>a+Math.random()*(b-a);
+  // deeper dusk gradient: near-black zenith, cold blue mid, hot band at the horizon
+  const grad = g.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0.00,'#050a17');
+  grad.addColorStop(0.16,'#0c1730');
+  grad.addColorStop(0.32,'#1d3055');
+  grad.addColorStop(0.46,'#3f5c85');
+  grad.addColorStop(0.56,'#8a8fae');
+  grad.addColorStop(0.63,'#e0a077');
+  grad.addColorStop(0.69,'#ffb87e');
+  grad.addColorStop(0.74,'#ffd9a8');
+  grad.addColorStop(0.80,'#c98d63');
+  grad.addColorStop(1.00,'#241a13');
+  g.fillStyle=grad; g.fillRect(0,0,W,H);
+
+  // stars: only in the clear upper sky, fading out towards the bright horizon
+  for(let i=0;i<260;i++){
+    const y=Math.pow(Math.random(),1.5)*H*0.36;
+    const x=Math.random()*W;
+    const a=(1-y/(H*0.40))*(0.18+Math.random()*0.62);
+    const r=Math.random()<0.14?1.5:0.9;
+    g.fillStyle='rgba(226,236,255,'+a.toFixed(3)+')';
+    g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+  }
+
+  // high cirrus: long thin streaks, cool and almost transparent
+  for(let i=0;i<26;i++){
+    const y=R(0.10,0.42)*H, x=Math.random()*W, w=R(140,360), h=R(6,16), rot=R(-0.10,0.10);
+    const gr=g.createLinearGradient(x-w/2,y,x+w/2,y);
+    gr.addColorStop(0,'rgba(176,196,226,0)');
+    gr.addColorStop(0.5,'rgba(196,214,240,'+R(0.05,0.13).toFixed(3)+')');
+    gr.addColorStop(1,'rgba(176,196,226,0)');
+    g.save(); g.translate(x,y); g.rotate(rot); g.fillStyle=gr;
+    g.beginPath(); g.ellipse(0,0,w/2,h,0,0,7); g.fill(); g.restore();
+  }
+
+  // the cloud deck: puffy clusters, warm underneath from the low sun, cool and dark on top
+  const puff=(x,y,rx,ry,warm,a)=>{
+    const gr=g.createRadialGradient(x,y+ry*0.45,ry*0.05,x,y,rx);
+    gr.addColorStop(0, (warm?'rgba(255,203,158,':'rgba(150,163,192,')+a+')');
+    gr.addColorStop(0.55,(warm?'rgba(238,168,124,':'rgba(104,118,150,')+(a*0.55).toFixed(3)+')');
+    gr.addColorStop(1,'rgba(90,96,120,0)');
+    g.fillStyle=gr; g.beginPath(); g.ellipse(x,y,rx,ry,0,0,7); g.fill();
+  };
+  for(let i=0;i<26;i++){
+    const cx=Math.random()*W, cy=R(0.36,0.585)*H;
+    const base=R(52,140), lift=Math.min(1,Math.max(0,(cy/H-0.34)/0.22));
+    const n=3+Math.floor(Math.random()*4);
+    for(let k=0;k<n;k++){
+      const ox=R(-base*1.5,base*1.5), oy=R(-base*0.28,base*0.30);
+      const rx=R(base*0.7,base*1.5), ry=rx*R(0.22,0.34);
+      puff(cx+ox, cy+oy, rx, ry, lift>0.30, (0.13+lift*0.20).toFixed(3));
+    }
+  }
+  // thin haze right on the horizon line so the city melts into the sky
+  const hz=g.createLinearGradient(0,H*0.52,0,H*0.78);
+  hz.addColorStop(0,'rgba(255,186,132,0)');
+  hz.addColorStop(0.45,'rgba(255,196,146,0.26)');
+  hz.addColorStop(0.75,'rgba(238,168,120,0.16)');
+  hz.addColorStop(1,'rgba(214,150,110,0)');
+  g.fillStyle=hz; g.fillRect(0,H*0.52,W,H*0.26);
+
+  // sun glow, drawn last so it burns through the cloud deck
+  const sunX=W*0.62, sunY=H*0.665;
+  g.globalCompositeOperation='lighter';
   const sg=g.createRadialGradient(sunX,sunY,0,sunX,sunY,300);
   sg.addColorStop(0,'rgba(255,246,220,1)');
   sg.addColorStop(0.10,'rgba(255,226,170,0.85)');
   sg.addColorStop(0.35,'rgba(255,190,120,0.35)');
   sg.addColorStop(1,'rgba(255,170,90,0)');
   g.fillStyle=sg; g.beginPath(); g.arc(sunX,sunY,300,0,7); g.fill();
-  // soft clouds
-  for(let i=0;i<40;i++){
-    const x=Math.random()*1024, y=60+Math.random()*200, w=80+Math.random()*220, h=10+Math.random()*26;
-    g.fillStyle='rgba(255,220,200,'+(0.02+Math.random()*0.05)+')';
-    g.beginPath(); g.ellipse(x,y,w,h,0,0,7); g.fill();
-  }
+  g.globalCompositeOperation='source-over';
+
   const t=new THREE.CanvasTexture(c);
   t.mapping=THREE.EquirectangularReflectionMapping;
   t.colorSpace=THREE.SRGBColorSpace;
@@ -65,7 +116,7 @@ function skyTexture(){
 }
 const sky = skyTexture();
 scene.background = sky;
-scene.fog = new THREE.Fog(0x7d6152, 85, 430);
+scene.fog = new THREE.Fog(0x8a6d59, 90, 440);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 pmrem.compileEquirectangularShader();
