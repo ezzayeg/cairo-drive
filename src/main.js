@@ -137,6 +137,41 @@ function attachCarShadow(m){
   m.root.add(carShadow);
 }
 attachCarShadow(carModel);
+
+/* ---------------- headlights that actually light the asphalt + brake lights ---------------- */
+const carLights = (()=>{
+  const grp=new THREE.Group(); grp.name='carLights';
+  const W=64, cvv=document.createElement('canvas'); cvv.width=cvv.height=W;
+  const gg=cvv.getContext('2d');
+  const gr=gg.createRadialGradient(W/2,W/2,0,W/2,W/2,W/2);
+  gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.35,'rgba(255,255,255,.55)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  gg.fillStyle=gr; gg.fillRect(0,0,W,W);
+  const tex=new THREE.CanvasTexture(cvv);
+  for(const sx of [-0.56,0.56]){
+    const sp=new THREE.SpotLight(0xfff1d4, 46, 58, 0.50, 0.72, 1.25);
+    sp.position.set(sx,0.66,2.02); sp.castShadow=false;
+    const tg=new THREE.Object3D(); tg.position.set(sx*2.1,-1.6,26);
+    grp.add(tg); sp.target=tg; grp.add(sp);
+    const hs=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,color:0xfff0cc,transparent:true,
+      depthWrite:false, blending:THREE.AdditiveBlending, opacity:0.55}));
+    hs.scale.set(0.55,0.40,1); hs.position.set(sx,0.645,2.28); grp.add(hs);
+  }
+  const brakeMats=[];
+  for(const sx of [-0.62,0.62]){
+    const bm=new THREE.SpriteMaterial({map:tex,color:0xff1d0e,transparent:true,
+      depthWrite:false, blending:THREE.AdditiveBlending, opacity:0.24});
+    const bs=new THREE.Sprite(bm); bs.scale.set(0.62,0.34,1); bs.position.set(sx,0.66,-2.18);
+    grp.add(bs); brakeMats.push(bm);
+  }
+  return {grp, brakeMats};
+})();
+function attachCarLights(m){
+  if(!m || !m.root) return;
+  if(carLights.grp.parent) carLights.grp.parent.remove(carLights.grp);
+  m.root.add(carLights.grp);
+}
+attachCarLights(carModel);
 veh.pos.x = -ROAD_W*0.21;
 // upgrade to the real glTF supercar as soon as it arrives (procedural car is the fallback)
 loadCar('./vendor/models/car.glb?v=1').then(m=>{
@@ -144,6 +179,7 @@ loadCar('./vendor/models/car.glb?v=1').then(m=>{
   scene.add(m.root);
   carModel = m;
   attachCarShadow(carModel);
+  attachCarLights(carModel);
   applyVehicleToModel(veh, carModel, 0);
 }).catch(()=>{ /* keep the procedural car */ });
 
@@ -859,6 +895,8 @@ function frame(now){
       }
     }
     applyVehicleToModel(veh, carModel, dt);
+    const brakeOn=Math.max(input.brake, input.handbrake?1:0);
+    for(const bm of carLights.brakeMats) bm.opacity=0.20+brakeOn*0.78;
     if(running){
       if(mode==='race') raceTime+=dt;
       runTopSpeed = Math.max(runTopSpeed, veh.speedKmh);
