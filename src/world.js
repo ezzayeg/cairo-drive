@@ -114,7 +114,7 @@ function roadRoughness(){
 }
 
 /* realistic-ish facades: window grid, sills, balconies, lit rooms */
-function facadeTexture(kind, seed){
+function facadeTexture(kind, seed, colsOverride, rowsOverride){
   const r=(n)=>hash2(seed,n);
   const W=512, H=1024;
   const c=cv(W,H), g=c.getContext('2d');
@@ -128,6 +128,10 @@ function facadeTexture(kind, seed){
   if(kind===4){ base='#5a4a3c'; cols=6; rows=16; winW=0.44; winH=0.40; litChance=0.26; shopRow=true; }  // brick residential
   if(kind===5){ base='#2a2f36'; cols=9; rows=34; winW=0.86; winH=0.70; litChance=0.55; shopRow=false; } // dark glass
   if(kind===6){ base='#6b6357'; cols=5; rows=12; winW=0.52; winH=0.50; litChance=0.22; shopRow=true; }   // low old block
+  /* the grid follows the real size of the building, so one window is always about the
+     same physical size instead of stretching over two floors */
+  if(colsOverride) cols = colsOverride;
+  if(rowsOverride) rows = rowsOverride;
 
   g.fillStyle=base; g.fillRect(0,0,W,H);
   // street-level shopfronts: warm lit glass + awnings, so the ground floor reads as shops
@@ -297,7 +301,7 @@ export function buildWorld(scene){
 
   const boxGeo=new THREE.BoxGeometry(1,1,1);
   const kerbGeo=new RoundedBoxGeometry(1,1,1,2,0.07);
-  const kerbMat=new THREE.MeshStandardMaterial({map:concreteTexture(),color:0x9aa0a8,roughness:.9,metalness:.05,envMapIntensity:.35});
+  const kerbMat=new THREE.MeshStandardMaterial({map:concreteTexture(),color:0xc6c8cb,roughness:.88,metalness:.04,envMapIntensity:.4});
   const kerbI=new THREE.InstancedMesh(kerbGeo, kerbMat, POOL*2);
 
   // building variants
@@ -314,7 +318,9 @@ export function buildWorld(scene){
   VAR.forEach((v,i)=>{ for(let rep2=0;rep2<2;rep2++) bldMeshes.push(null); });
   const bldVariant=[];
   VAR.forEach((v,i)=>{
-    const tex=facadeTexture(v.kind, 1000+i*37);
+    const WCOLS = Math.max(3, Math.round(v.w/3.1));
+    const WROWS = Math.max(4, Math.round(v.h/3.4));
+    const tex=facadeTexture(v.kind, 1000+i*37, WCOLS, WROWS);
     // window reveals: derive a bump map from the facade canvas so lit windows sit in shadowed recesses
     const bump=tex.map.clone(); bump.needsUpdate=true;
     const mat=new THREE.MeshStandardMaterial({
@@ -324,7 +330,7 @@ export function buildWorld(scene){
       envMapIntensity: v.kind===3? 1.2 : .5,
       color:new THREE.Color(v.tint).multiplyScalar(0.80)
     });
-    const tex2=facadeTexture(v.kind, 5000+i*61);
+    const tex2=facadeTexture(v.kind, 5000+i*61, WCOLS, WROWS);
     const mat2=new THREE.MeshStandardMaterial({
       map:tex2.map, bumpMap:tex2.map.clone(), bumpScale:0.9,
       emissiveMap:tex2.em, emissive:0xffffff, emissiveIntensity:1.05,
@@ -921,21 +927,26 @@ export function buildWorld(scene){
     if(dt) updateTraffic(dt, pos);
   }
 
+  /* nearest point on the road: check the segment before and after the nearest node,
+     otherwise a car sitting mid-segment can be measured against the node ahead of it
+     and look "off road" when it is dead centre in its lane */
   function projectToRoad(x,z){
-    const i=nearestIndex(x,z);
-    const a=nodes[i], b=nodes[Math.min(i+1,nodes.length-1)];
-    const vx=b.x-a.x, vz=b.z-a.z;
-    const t=Math.max(0,Math.min(1, ((x-a.x)*vx+(z-a.z)*vz)/(vx*vx+vz*vz||1)));
-    return {x:a.x+vx*t, z:a.z+vz*t, h:a.h+(b.h-a.h)*t, i};
+    const i0=nearestIndex(x,z);
+    let best=null;
+    for(let i=Math.max(0,i0-1); i<=Math.min(nodes.length-2, i0); i++){
+      const a=nodes[i], b=nodes[i+1];
+      const vx=b.x-a.x, vz=b.z-a.z;
+      const t=Math.max(0,Math.min(1, ((x-a.x)*vx+(z-a.z)*vz)/(vx*vx+vz*vz||1)));
+      const px=a.x+vx*t, pz=a.z+vz*t;
+      const d=Math.hypot(x-px, z-pz);
+      if(!best || d<best.d) best={x:px, z:pz, h:a.h+(b.h-a.h)*t, i, d};
+    }
+    return best;
   }
 
   function distanceToRoad(x,z){
-    const i=nearestIndex(x,z);
-    const a=nodes[i], b=nodes[Math.min(i+1,nodes.length-1)];
-    const vx=b.x-a.x, vz=b.z-a.z;
-    const t=Math.max(0,Math.min(1, ((x-a.x)*vx+(z-a.z)*vz)/(vx*vx+vz*vz||1)));
-    const px=a.x+vx*t, pz=a.z+vz*t;
-    return Math.hypot(x-px, z-pz);
+    const p=projectToRoad(x,z);
+    return p ? p.d : 0;
   }
 
   rebuild(0);

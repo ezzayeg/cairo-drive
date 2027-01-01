@@ -95,6 +95,8 @@
   #toast{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);padding:12px 20px;border-radius:14px;
     background:rgba(6,10,22,.85);border:1px solid var(--line);font-weight:800;font-size:16px;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
+  .pedal{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-weight:800;line-height:1}
+  .pedal svg{opacity:.95}
   .pedal.horn{font-size:20px;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
   .pedal.horn:active{background:rgba(255,255,255,.22)}
   #gateArrow{position:fixed;top:calc(96px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:6;color:#bfe9ff;font-size:12px;font-weight:700;text-shadow:0 2px 6px #000}
@@ -141,7 +143,7 @@
     #hud{padding:calc(6px + env(safe-area-inset-top)) 10px 6px}
     .time{font-size:20px}
     .pill{padding:6px 10px}
-    #mini{position:absolute;left:10px;top:calc(60px + env(safe-area-inset-top));width:96px;height:96px;border-radius:12px}
+    #mini{position:absolute;left:10px;top:calc(60px + env(safe-area-inset-top));width:112px;height:112px;border-radius:16px;filter:drop-shadow(0 6px 16px rgba(0,0,0,.55))}
     #topBtns{left:10px}
     #steerZone{left:10px;bottom:calc(6px + env(safe-area-inset-bottom));gap:9px}
     .steerBtn{width:72px;height:72px;border-radius:19px;font-size:23px}
@@ -294,9 +296,9 @@
       <button class="steerBtn" id="btnRight" aria-label="يمين">▶</button>
     </div>
     <div id="pedals">
-      <div class="pedal gas" id="pedGas">بنزين</div>
-      <div class="pedal brake" id="pedBrake">فرامل</div>
-      <div class="pedal hb" id="pedHb">هاند</div>
+      <div class="pedal gas" id="pedGas"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V4.6A1.6 1.6 0 0 1 8.6 3h4.8A1.6 1.6 0 0 1 15 4.6V21"/><path d="M4.6 21h12.8"/><path d="M15 8.6h1.8a2 2 0 0 1 2 2v5.2a1.7 1.7 0 0 0 3.4 0V9.4L20 6.6"/></svg><span>بنزين</span></div>
+      <div class="pedal brake" id="pedBrake"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.4"/><circle cx="12" cy="12" r="2.6"/><path d="M12 4.6v2.4M12 17v2.4M4.6 12H7M17 12h2.4"/></svg><span>فرامل</span></div>
+      <div class="pedal hb" id="pedHb"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h6.5l3.5-9.5"/><circle cx="16.6" cy="6.4" r="2.2"/></svg><span>هاند</span></div>
       <div class="pedal horn" id="pedHorn" aria-label="كلاكس"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="14.6" r="5.2"/><path d="M9.4 9.9 7.8 4.6"/><path d="M14.6 9.9 16.2 4.6"/><path d="M8.2 14.6h7.6"/></svg></div>
     </div>
   </div>
@@ -315,6 +317,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=52"></script>
+<script type="module" src="./src/main.js?v=56"></script>
 </body>
 </html>

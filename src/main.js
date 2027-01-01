@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=33';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=36';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=7';
 import { loadCar } from './carmodel.js?v=1';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
@@ -65,7 +65,7 @@ function skyTexture(){
 }
 const sky = skyTexture();
 scene.background = sky;
-scene.fog = new THREE.Fog(0x6b5a4e, 150, 640);
+scene.fog = new THREE.Fog(0x7d6152, 85, 430);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 pmrem.compileEquirectangularShader();
@@ -254,7 +254,7 @@ const CAM_MODES = [
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
 
-let slowT = 0;
+let slowT = 0, slowAnchorX = 0, slowAnchorZ = 0;
 function laneSpotAt(i){
   const n = world.nodes[Math.max(0, Math.min(world.nodes.length-1, i))];
   const R = ROAD_W*0.21;
@@ -582,41 +582,86 @@ function paintGate(g,state){
 /* ---------------- minimap (radar) ---------------- */
 const mini=$('#mini'), mctx=mini.getContext('2d');
 function buildMinimapStatic(){}
+function roundRect(g,x,y,w,h,r){
+  g.beginPath();
+  g.moveTo(x+r,y); g.lineTo(x+w-r,y); g.quadraticCurveTo(x+w,y,x+w,y+r);
+  g.lineTo(x+w,y+h-r); g.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  g.lineTo(x+r,y+h); g.quadraticCurveTo(x,y+h,x,y+h-r);
+  g.lineTo(x,y+r); g.quadraticCurveTo(x,y,x+r,y); g.closePath();
+}
 function drawMinimap(){
-  const size=mini.width, cx=size/2, cy=size*0.70;
+  const size=mini.width, cx=size/2, cy=size*0.74;
   mctx.clearRect(0,0,size,size);
-  mctx.fillStyle='rgba(8,12,22,0.55)'; mctx.fillRect(0,0,size,size);
+
+  // panel
+  roundRect(mctx,1.5,1.5,size-3,size-3,size*0.14);
+  const bg=mctx.createLinearGradient(0,0,0,size);
+  bg.addColorStop(0,'rgba(14,22,38,0.82)'); bg.addColorStop(1,'rgba(6,10,20,0.90)');
+  mctx.fillStyle=bg; mctx.fill();
+  mctx.strokeStyle='rgba(150,190,255,0.35)'; mctx.lineWidth=Math.max(1.5,size*0.012); mctx.stroke();
+  mctx.save(); roundRect(mctx,1.5,1.5,size-3,size-3,size*0.14); mctx.clip();
+
   const idx=world.nearestIndex(veh.pos.x,veh.pos.z);
   const yaw=veh.yaw, rx=Math.cos(yaw), rz=-Math.sin(yaw), fx=Math.sin(yaw), fz=Math.cos(yaw);
-  const scale=size/(SEG_LEN*11);
+  const scale=size/(SEG_LEN*9);
+  const toMap=(x,z)=>{
+    const dx=x-veh.pos.x, dz=z-veh.pos.z;
+    return [cx + (dx*rx+dz*rz)*scale, cy - (dx*fx+dz*fz)*scale];
+  };
+
+  // road
   const pts=[];
-  for(let j=Math.max(0,idx-2); j<Math.min(world.nodes.length, idx+12); j++){
+  for(let j=Math.max(0,idx-3); j<Math.min(world.nodes.length, idx+11); j++){
     const n=world.nodes[j];
-    const dx=n.x-veh.pos.x, dz=n.z-veh.pos.z;
-    const sx=dx*rx+dz*rz, sf=dx*fx+dz*fz;
-    pts.push([cx+sx*scale, cy-sf*scale]);
+    pts.push(toMap(n.x,n.z));
   }
   if(pts.length>1){
-    mctx.strokeStyle='rgba(185,205,245,0.85)'; mctx.lineWidth=Math.max(4,size*0.055); mctx.lineJoin='round'; mctx.lineCap='round';
-    mctx.beginPath(); mctx.moveTo(pts[0][0],pts[0][1]);
-    for(const p of pts) mctx.lineTo(p[0],p[1]);
-    mctx.stroke();
-    mctx.strokeStyle='rgba(255,255,255,0.30)'; mctx.lineWidth=Math.max(1,size*0.008); mctx.stroke();
+    mctx.lineJoin='round'; mctx.lineCap='round';
+    mctx.strokeStyle='rgba(12,18,30,0.9)'; mctx.lineWidth=size*0.20;
+    mctx.beginPath(); mctx.moveTo(pts[0][0],pts[0][1]); for(const p of pts) mctx.lineTo(p[0],p[1]); mctx.stroke();
+    mctx.strokeStyle='rgba(168,190,225,0.92)'; mctx.lineWidth=size*0.135;
+    mctx.beginPath(); mctx.moveTo(pts[0][0],pts[0][1]); for(const p of pts) mctx.lineTo(p[0],p[1]); mctx.stroke();
+    mctx.strokeStyle='rgba(255,255,255,0.45)'; mctx.lineWidth=Math.max(1.5,size*0.014);
+    mctx.setLineDash([size*0.05, size*0.05]);
+    mctx.beginPath(); mctx.moveTo(pts[0][0],pts[0][1]); for(const p of pts) mctx.lineTo(p[0],p[1]); mctx.stroke();
+    mctx.setLineDash([]);
   }
+
+  // gates: the next one is a big diamond, and it is pinned to the rim when off-map
   if(mode==='race' && gates.length){
     for(let k=activeGate;k<gates.length;k++){
-      const g=gates[k]; const dx=g.position.x-veh.pos.x, dz=g.position.z-veh.pos.z;
-      const sx=dx*rx+dz*rz, sf=dx*fx+dz*fz;
-      const px=cx+sx*scale, py=cy-sf*scale;
-      if(px<0||px>size||py<0||py>size) continue;
-      mctx.beginPath(); mctx.arc(px,py, k===activeGate?8:4.5, 0, 7);
-      mctx.fillStyle = k===activeGate ? '#ffc23d' : 'rgba(140,200,255,.55)'; mctx.fill();
+      const g=gates[k];
+      let [px,py]=toMap(g.position.x, g.position.z);
+      const next = k===activeGate;
+      const m=size*0.085;
+      let off = px<m||px>size-m||py<m||py>size-m;
+      if(off){
+        if(!next) continue;
+        const ang=Math.atan2(py-cy, px-cx);
+        const rr=size*0.5-m*1.2;
+        px=cx+Math.cos(ang)*rr; py=cy+Math.sin(ang)*rr;
+      }
+      mctx.save(); mctx.translate(px,py);
+      if(next){
+        mctx.rotate(Math.PI/4);
+        mctx.fillStyle='#ffc23d'; mctx.strokeStyle='#3a2a06'; mctx.lineWidth=Math.max(2,size*0.014);
+        mctx.beginPath(); mctx.rect(-m*0.62,-m*0.62,m*1.24,m*1.24); mctx.fill(); mctx.stroke();
+      } else {
+        mctx.fillStyle='rgba(150,205,255,0.75)';
+        mctx.beginPath(); mctx.arc(0,0,m*0.30,0,7); mctx.fill();
+      }
+      mctx.restore();
     }
   }
-  // car
+
+  // the player: a clear arrow, always pointing up (the map turns with the car)
   mctx.save(); mctx.translate(cx,cy);
-  mctx.beginPath(); mctx.moveTo(0,-11); mctx.lineTo(7,8); mctx.lineTo(-7,8); mctx.closePath();
-  mctx.fillStyle='#ff4a3d'; mctx.strokeStyle='#fff'; mctx.lineWidth=1.6; mctx.fill(); mctx.stroke(); mctx.restore();
+  mctx.beginPath(); mctx.moveTo(0,-size*0.10); mctx.lineTo(size*0.075,size*0.075);
+  mctx.lineTo(0,size*0.042); mctx.lineTo(-size*0.075,size*0.075); mctx.closePath();
+  mctx.fillStyle='#ff4a3d'; mctx.fill();
+  mctx.strokeStyle='#ffffff'; mctx.lineWidth=Math.max(2,size*0.016); mctx.stroke();
+  mctx.restore();
+  mctx.restore();
 }
 
 /* ---------------- camera ---------------- */
@@ -776,15 +821,21 @@ function frame(now){
     for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
     /* hard barrier: the car stays on the asphalt, so it can never climb a kerb and
        get wedged between buildings */
-    const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
+    const pr = world.projectToRoad(veh.pos.x, veh.pos.z);
     const LIMIT = ROAD_W*0.5 - 1.15;
-    if(off > LIMIT){
-      const pr = world.projectToRoad(veh.pos.x, veh.pos.z);
+    if(pr && pr.d > LIMIT){
       const dx = veh.pos.x - pr.x, dz = veh.pos.z - pr.z;
       const d = Math.hypot(dx, dz) || 1;
-      veh.pos.x = pr.x + dx/d*LIMIT;
-      veh.pos.z = pr.z + dz/d*LIMIT;
-      veh.vLong *= 0.90; veh.vLat *= 0.45;
+      const nx = pr.x + dx/d*LIMIT, nz = pr.z + dz/d*LIMIT;
+      /* only nudge: a correction bigger than this means the projection is bogus, and
+         snapping the car there would look like a teleport */
+      const push = Math.hypot(nx - veh.pos.x, nz - veh.pos.z);
+      if(push < 6){
+        veh.pos.x = nx; veh.pos.z = nz;
+        veh.vLong *= 0.90; veh.vLat *= 0.45;
+      } else {
+        veh.vLong *= 0.94;
+      }
     }
     // ---- bump into traffic ----
     const tp = world.trafficPositions;
@@ -858,8 +909,12 @@ function frame(now){
      against the road edge, goes back on the road instead of losing the run */
   if(active && running && countdown<=0){
     const edge = world.distanceToRoad(veh.pos.x, veh.pos.z) > ROAD_W*0.5 - 2;
-    const stuck = Math.abs(veh.speedKmh) < 2 && (mode==='race' || edge);
-    if(stuck){ slowT += dt; } else { slowT = 0; }
+    const still = Math.abs(veh.speedKmh) < 2;
+    if(still && (mode==='race' || edge)){
+      if(slowT === 0){ slowAnchorX = veh.pos.x; slowAnchorZ = veh.pos.z; }
+      const drifted = Math.hypot(veh.pos.x - slowAnchorX, veh.pos.z - slowAnchorZ);
+      slowT = drifted > 4 ? 0 : slowT + dt;   // a stale speed reading must not teleport a moving car
+    } else { slowT = 0; }
     if(slowT > 3){ recoverCar(); toast('رجّعتك للطريق'); }
   } else { slowT = 0; }
 
