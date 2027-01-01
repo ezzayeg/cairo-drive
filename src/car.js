@@ -373,7 +373,7 @@ export class Vehicle{
       let d=Math.hypot(nx0,nz0);
       if(d<1e-4){ nx0 = c.hx-Math.abs(lx) < c.hz-Math.abs(lz) ? (Math.sign(lx)||1) : 0;
                   nz0 = nx0===0 ? (Math.sign(lz)||1) : 0; d=1; }
-      const nx=(nx0*ca + nz0*sa)/d, nz=(-nx0*sa + nz0*ca)/d;
+      let nx=(nx0*ca + nz0*sa)/d, nz=(-nx0*sa + nz0*ca)/d;
       const pen = rad-d;
       if(pen>0){
         nx/=d; nz/=d;

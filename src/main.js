@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=32';
-import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=6';
+import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=7';
 import { loadCar } from './carmodel.js?v=1';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/post/RenderPass.js';
@@ -119,12 +119,12 @@ const carShadow = (()=>{
   const W=128, cv=document.createElement('canvas'); cv.width=cv.height=W;
   const g=cv.getContext('2d');
   const gr=g.createRadialGradient(W/2,W/2,W*0.06,W/2,W/2,W*0.5);
-  gr.addColorStop(0,'rgba(255,255,255,0.95)'); gr.addColorStop(0.5,'rgba(255,255,255,0.6)');
+  gr.addColorStop(0,'rgba(255,255,255,0.80)'); gr.addColorStop(0.5,'rgba(255,255,255,0.42)');
   gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr; g.fillRect(0,0,W,W);
   const tex=new THREE.CanvasTexture(cv);
   const geo=new THREE.PlaneGeometry(1,1); geo.rotateX(-Math.PI/2);
-  const mat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.6,alphaMap:tex,depthWrite:false});
+  const mat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.42,alphaMap:tex,depthWrite:false});
   const m=new THREE.Mesh(geo,mat);
   m.scale.set(2.7,1,5.8); m.position.y=0.02; m.renderOrder=1;
   return m;
@@ -165,6 +165,7 @@ addEventListener('keydown', e=>{
   if(e.code==='KeyC') cycleCamera();
   if(e.code==='KeyP'||e.code==='Escape') togglePause();
   if(e.code==='KeyM') toggleSound();
+  if(e.code==='KeyH') honk();
 });
 addEventListener('keyup', e=>{ keys[e.code]=false; });
 
@@ -209,6 +210,18 @@ let padGas=false, padBrake=false, padHb=false;
 pedal($('#pedGas'), ()=>padGas=true, ()=>padGas=false);
 pedal($('#pedBrake'), ()=>padBrake=true, ()=>padBrake=false);
 pedal($('#pedHb'), ()=>padHb=true, ()=>padHb=false);
+{
+  const hornEl = document.getElementById('pedHorn');
+  if(hornEl){
+    hornEl.addEventListener('pointerdown', e=>{ e.preventDefault(); hornEl.classList.add('on'); honk(); });
+    const off = ()=>hornEl.classList.remove('on');
+    hornEl.addEventListener('pointerup', off);
+    hornEl.addEventListener('pointercancel', off);
+    hornEl.addEventListener('pointerleave', off);
+  }
+  const snd = document.getElementById('btnSound');
+  if(snd) snd.addEventListener('click', toggleSound);
+}
 
 /* gyroscope */
 function onOrient(e){
@@ -241,15 +254,22 @@ const CAM_MODES = [
 function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كاميرا: '+CAM_MODES[camMode].name); }
 $('#btnCam').addEventListener('click', cycleCamera);
 
-$('#btnReset').addEventListener('click', ()=>{
-  const i = world.nearestIndex(veh.pos.x, veh.pos.z);
-  const node = world.nodes[i];
-  veh.reset(node.x, node.z, node.h);
-  toast('العربية رجعت للطريق');
-});
+let slowT = 0;
+function recoverCar(){
+  const p = world.projectToRoad(veh.pos.x, veh.pos.z);
+  const R = ROAD_W*0.21;
+  const x = p.x - Math.cos(p.h)*R, z = p.z + Math.sin(p.h)*R;
+  veh.reset(x, z, p.h);
+  veh.vLong = 0; veh.vLat = 0; veh.steer = 0; veh.collided = false;
+  camPos.set(x - Math.sin(p.h)*8, 3.4, z - Math.cos(p.h)*8);
+  camLook.set(x + Math.sin(p.h)*6, 1.1, z + Math.cos(p.h)*6);
+  slowT = 0;
+}
+$('#btnReset').addEventListener('click', ()=>{ recoverCar(); toast('العربية رجعت للطريق'); });
 
 /* ---------------- audio (engine) ---------------- */
 let actx=null, engGain=null, osc1=null, osc2=null, soundOn=true;
+let tyreOsc=null, tyreGain=null, windSrc=null, windGain=null;
 function initAudio(){
   if(actx) return;
   try{
@@ -260,9 +280,41 @@ function initAudio(){
     osc2 = actx.createOscillator(); osc2.type='square'; osc2.frequency.value=90;
     const g2 = actx.createGain(); g2.gain.value=0.25; osc2.connect(g2); g2.connect(filt);
     osc1.start(); osc2.start();
+    // tyre squeal
+    tyreOsc = actx.createOscillator(); tyreOsc.type='sawtooth'; tyreOsc.frequency.value=1450;
+    const tf = actx.createBiquadFilter(); tf.type='bandpass'; tf.frequency.value=1600; tf.Q.value=7;
+    tyreGain = actx.createGain(); tyreGain.gain.value=0;
+    tyreOsc.connect(tf); tf.connect(tyreGain); tyreGain.connect(actx.destination); tyreOsc.start();
+    // wind rush
+    const n = actx.sampleRate*2, buf = actx.createBuffer(1, n, actx.sampleRate), ch = buf.getChannelData(0);
+    for(let i=0;i<n;i++) ch[i] = Math.random()*2-1;
+    windSrc = actx.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
+    const wf = actx.createBiquadFilter(); wf.type='lowpass'; wf.frequency.value=760;
+    windGain = actx.createGain(); windGain.gain.value=0;
+    windSrc.connect(wf); wf.connect(windGain); windGain.connect(actx.destination); windSrc.start();
   }catch(e){ actx=null; }
 }
-function toggleSound(){ soundOn=!soundOn; if(engGain) engGain.gain.value=0; toast(soundOn?'الصوت شغال':'الصوت مقفول'); }
+function toggleSound(){
+  soundOn = !soundOn;
+  if(engGain) engGain.gain.value = 0;
+  if(tyreGain) tyreGain.gain.value = 0;
+  if(windGain) windGain.gain.value = 0;
+  const b = document.getElementById('btnSound');
+  if(b){ b.classList.toggle('off', !soundOn); b.setAttribute('aria-label', soundOn?'الصوت شغال':'الصوت مقفول'); }
+  toast(soundOn?'الصوت شغال':'الصوت مقفول');
+}
+function honk(){
+  if(!actx || !soundOn) return;
+  const t = actx.currentTime;
+  for(const f of [415, 523]){
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type='square'; o.frequency.value=f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.07, t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+0.42);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+0.46);
+  }
+}
 function updateAudio(){
   if(!actx || !soundOn) return;
   const s = Math.abs(veh.vLong);
@@ -271,6 +323,10 @@ function updateAudio(){
   osc2.frequency.setTargetAtTime(f*1.51, actx.currentTime, 0.08);
   const vol = running ? clamp(0.020 + s*0.0010 + input.throttle*0.013, 0, 0.050) : 0;
   engGain.gain.setTargetAtTime(vol, actx.currentTime, 0.12);
+  const kmh = Math.abs(veh.speedKmh);
+  const slip = Math.abs(veh.vLat)*1.4 + (input.handbrake && kmh>15 ? 2.6 : 0);
+  if(tyreGain) tyreGain.gain.setTargetAtTime(soundOn ? clamp(slip*0.012, 0, 0.05) : 0, actx.currentTime, 0.07);
+  if(windGain) windGain.gain.setTargetAtTime(soundOn ? clamp(kmh/1400, 0, 0.04) : 0, actx.currentTime, 0.25);
 }
 
 /* ---------------- motion blur overlay ---------------- */
@@ -401,7 +457,7 @@ function startRace(i){
   setupGates(i);
   show(null); $('#touch').classList.remove('hidden');
   $('#hudBest').textContent = bests[STAGE_DEFS[i].id] ? fmt(bests[STAGE_DEFS[i].id]) : '—';
-  $('#cpInfo').textContent = `بوابة 1 من ${gates.length-1}`;
+  $('#cpInfo').textContent = `بوابة 1 من ${gates.length}`;
   $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
   buildMinimapStatic();
 }
@@ -535,7 +591,7 @@ function updateCamera(dt){
   const cfg = CAM_MODES[camMode];
   const fwd = new THREE.Vector3(Math.sin(veh.yaw),0,Math.cos(veh.yaw));
   const speedT = clamp(Math.abs(veh.vLong)/55,0,1);
-  const back = cfg.dist + speedT*1.6;
+  const back = cfg.dist - speedT*1.1;
   const target = new THREE.Vector3(
     veh.pos.x - fwd.x*back,
     cfg.height + speedT*0.35,
@@ -558,6 +614,11 @@ function updateCamera(dt){
   const k = 1-Math.exp(-dt*(6.5 - speedT*2));
   camPos.lerp(target, k);
   camera.position.copy(camPos);
+  const fovKick = clamp((Math.abs(veh.speedKmh)-35)/150, 0, 1)*11;
+  if(Math.abs(camera.fov - (cfg.fov+fovKick)) > 0.05){
+    camera.fov = lerp(camera.fov, cfg.fov+fovKick, 1-Math.exp(-dt*3));
+    camera.updateProjectionMatrix();
+  }
   const lookAt = new THREE.Vector3(
     veh.pos.x + fwd.x*cfg.look*2.2,
     cfg.height*0.42,
@@ -585,7 +646,7 @@ let composer=null, bloomPass=null, gradePass=null;
   composer.setPixelRatio(DPR);
   composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.30, 0.45, 0.92);
+  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.19, 0.42, 1.02);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   // colour grade: lens vignette, faint film grain, warm highlight rolloff, edge chromatic aberration
@@ -665,7 +726,7 @@ function frame(now){
     cd.classList.add('show');
     cd.textContent = countdown>0.6 ? String(Math.max(1,n)) : 'يلا!';
     $('#cpInfo').textContent = 'استعد…';
-    if(countdown<=0){ running=true; cd.classList.remove('show'); $('#cpInfo').textContent = `بوابة 1 من ${gates.length-1}`; }
+    if(countdown<=0){ running=true; cd.classList.remove('show'); $('#cpInfo').textContent = `بوابة 1 من ${gates.length}`; }
     input.throttle=0; input.brake=0;
   }
 
@@ -676,16 +737,17 @@ function frame(now){
   if(active){
     const sub = dt>0.024?2:1;
     for(let i=0;i<sub;i++) veh.update(dt/sub, input, world.colliders, 0);
+    /* hard barrier: the car stays on the asphalt, so it can never climb a kerb and
+       get wedged between buildings */
     const off = world.distanceToRoad(veh.pos.x, veh.pos.z);
-    if(off > ROAD_W/2 + 1.2){ veh.vLong *= Math.pow(0.985, dt*60); veh.vLat *= Math.pow(0.99, dt*60); }
-    if(off > ROAD_W/2 + 2.6){
-      const p = world.projectToRoad(veh.pos.x, veh.pos.z);
-      const dx = veh.pos.x-p.x, dz = veh.pos.z-p.z;
-      const d = Math.hypot(dx,dz) || 1;
-      const lim = ROAD_W/2 + 2.4;
-      veh.pos.x = p.x + dx/d*lim; veh.pos.z = p.z + dz/d*lim;
-      veh.vLat *= 0.15; veh.vLong *= 0.82;
-      if(crashCool<=0){ crashCool = 0.5; shakeT = Math.min(0.5, shakeT+0.25); }
+    const LIMIT = ROAD_W*0.5 - 1.15;
+    if(off > LIMIT){
+      const pr = world.projectToRoad(veh.pos.x, veh.pos.z);
+      const dx = veh.pos.x - pr.x, dz = veh.pos.z - pr.z;
+      const d = Math.hypot(dx, dz) || 1;
+      veh.pos.x = pr.x + dx/d*LIMIT;
+      veh.pos.z = pr.z + dz/d*LIMIT;
+      veh.vLong *= 0.90; veh.vLat *= 0.45;
     }
     // ---- bump into traffic ----
     const tp = world.trafficPositions;
@@ -725,7 +787,7 @@ function frame(now){
           activeGate++;
           if(activeGate>=gates.length){ endRace(true); }
           else { paintGate(gates[activeGate],'next');
-            $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length-1}`;
+            $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length}`;
             beep(880); toast('بوابة عدت! ⏱', 700); }
         }
       }
@@ -752,10 +814,20 @@ function frame(now){
   if(mode==='menu'){ orbitCamera(dt); }
   else { updateCamera(dt); }
   updateHud();
+  updateGateArrow();
   updateAudio();
 
+  /* stuck watchdog: a race that has been dead still for three seconds, or a car pinned
+     against the road edge, goes back on the road instead of losing the run */
+  if(active && running && countdown<=0){
+    const edge = world.distanceToRoad(veh.pos.x, veh.pos.z) > ROAD_W*0.5 - 2;
+    const stuck = Math.abs(veh.speedKmh) < 2 && (mode==='race' || edge);
+    if(stuck){ slowT += dt; } else { slowT = 0; }
+    if(slowT > 3){ recoverCar(); toast('رجّعتك للطريق'); }
+  } else { slowT = 0; }
+
   // motion blur strength
-  const sT = renderer.shadowMap.enabled===false && adaptive>1 ? 0 : clamp((Math.abs(veh.speedKmh)-60)/120, 0, 0.55);
+  const sT = renderer.shadowMap.enabled===false && adaptive>1 ? 0 : clamp((Math.abs(veh.speedKmh)-45)/110, 0, 0.85);
   fx.style.opacity = String(sT);
 
   renderScene();
@@ -775,6 +847,19 @@ function orbitCamera(dt){
 }
 
 /* ---------------- HUD ---------------- */
+const gateArrowEl = document.getElementById('gateArrow');
+const gateArrowIcon = document.getElementById('gateArrowIcon');
+const gateDistEl = document.getElementById('gateDist');
+function updateGateArrow(){
+  if(!gateArrowEl) return;
+  const g = (mode==='race' && running && gates[activeGate]) ? gates[activeGate] : null;
+  if(!g){ gateArrowEl.classList.add('hidden'); return; }
+  gateArrowEl.classList.remove('hidden');
+  const dx = g.position.x - veh.pos.x, dz = g.position.z - veh.pos.z;
+  const rel = Math.atan2(dx, dz) - veh.yaw;
+  gateArrowIcon.style.transform = `rotate(${(-rel*180/Math.PI).toFixed(0)}deg)`;
+  gateDistEl.textContent = Math.round(Math.hypot(dx, dz)) + ' م';
+}
 function updateHud(){
   $('#spd').textContent = Math.round(veh.speedKmh);
   $('#hudTime').textContent = mode==='free' ? fmt(raceTime) : fmt(raceTime);
@@ -842,7 +927,7 @@ requestAnimationFrame(frame);
 /* expose a little for debugging / tests */
 /* local-only test handle: never exported on the published site */
 const DEV_HOST = location.hostname==='localhost' || location.hostname==='127.0.0.1' || location.protocol==='file:';
-if(DEV_HOST) window.__game = {veh, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS,
+if(DEV_HOST) window.__game = {get dbg(){return {mode, running, countdown, slowT, paused};}, veh, scene, camera, renderer, sun, world, startRace, startFree, STAGE_DEFS,
   setInput:(o)=>{ forcedInput = o; },
   skipCountdown:()=>{ countdown=0.001; },
   get shake(){ return shakeT; }, get gates(){ return gates; }, get activeGate(){ return activeGate; }, get mode(){ return mode; }};

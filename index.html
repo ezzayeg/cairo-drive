@@ -95,6 +95,19 @@
   #toast{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);padding:12px 20px;border-radius:14px;
     background:rgba(6,10,22,.85);border:1px solid var(--line);font-weight:800;font-size:16px;opacity:0;transition:opacity .25s;pointer-events:none}
   #toast.show{opacity:1}
+  .pedal.horn{font-size:20px;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
+  .pedal.horn:active{background:rgba(255,255,255,.22)}
+  #gateArrow{position:fixed;top:calc(96px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:6;color:#bfe9ff;font-size:12px;font-weight:700;text-shadow:0 2px 6px #000}
+  #btnSound.off{opacity:.45}
+  #help{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:center;
+    padding:calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))}
+  #help .card{display:inline-block;text-align:right;max-width:min(94vw,460px);vertical-align:top}
+  #help .btn{display:block;margin:10px auto 0}
+  @media (max-height:430px){
+    #help h1{font-size:17px !important;margin:0}
+    #help .card{padding:10px 14px}
+    #help .kv{font-size:12px;padding:2px 0;line-height:1.5}
+  }
   .kv{display:flex;justify-content:space-between;gap:18px;font-size:15px;padding:7px 0;border-bottom:1px dashed rgba(255,255,255,.1)}
   .kv:last-child{border:0}
   .kv b{font-variant-numeric:tabular-nums}
@@ -190,13 +203,15 @@
     <div class="card">
       <h1 style="font-size:clamp(22px,6.5vw,32px)">التحكم</h1>
       <div style="margin-top:12px;font-size:15px;line-height:2">
-        <div class="kv"><span>بموبايل — الطارة</span><b>اسحب يمين/شمال</b></div>
-        <div class="kv"><span>بموبايل — البنزين والفرامل</span><b>الأزرار تحت</b></div>
-        <div class="kv"><span>الهاند بريك (تزحلق)</span><b>زر ⚠</b></div>
-        <div class="kv"><span>جيروسكوب (تلف الموبايل)</span><b>زر 🌀</b></div>
-        <div class="kv"><span>كمبيوتر</span><b>الأسهم / WASD</b></div>
-        <div class="kv"><span>هاند بريك بالكيبورد</span><b>مسافة</b></div>
-        <div class="kv"><span>كاميرا</span><b>C</b></div>
+        <div class="kv"><span>الدركسيون (موبايل)</span><b>زرين ◀ ▶ تحت شمال</b></div>
+        <div class="kv"><span>البنزين / الفرامل</span><b>بنزين أخضر · فرامل أحمر</b></div>
+        <div class="kv"><span>الهاند بريك (تزحلق)</span><b>زر «هاند» البني</b></div>
+        <div class="kv"><span>رجّع العربية للطريق</span><b>زر السهم الدائري فوق</b></div>
+        <div class="kv"><span>كاميرا</span><b>زر الكاميرا فوق · أو C</b></div>
+        <div class="kv"><span>جيروسكوب (تلف الموبايل)</span><b>زر الموبايل المايل فوق</b></div>
+        <div class="kv"><span>كلاكس</span><b>زر الكلاكس · أو H</b></div>
+        <div class="kv"><span>الصوت</span><b>زر السماعة فوق · أو M</b></div>
+        <div class="kv"><span>كمبيوتر</span><b>الأسهم / WASD · مسافة = هاند</b></div>
       </div>
     </div>
     <button class="btn ghost small" data-go="menu" style="margin-top:14px">تمام</button>
@@ -257,12 +272,18 @@
     <div id="countdown"></div>
   </div>
 
+  <div id="gateArrow" class="hidden">
+    <svg id="gateArrowIcon" width="40" height="40" viewBox="0 0 24 24" style="transition:transform .08s linear"><path d="M12 2.4l6.4 8.2h-3.9V21.6H9.5V10.6H5.6z" fill="#5ec8f5" stroke="#08283c" stroke-width="1.1"/></svg>
+    <span id="gateDist">—</span>
+  </div>
+
   <!-- ============ TOUCH CONTROLS ============ -->
   <div id="touch" class="hidden">
     <div id="topBtns">
       <button class="iconBtn" id="btnPause" aria-label="وقفة"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></button>
-      <button class="iconBtn" id="btnGyro" title="جيروسكوب"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M21 3v6h-6"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg></button>
+      <button class="iconBtn" id="btnGyro" title="جيروسكوب"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.4" y="2.6" width="7.2" height="15" rx="2" transform="rotate(16 12 10)"/><path d="M3 17c2.2 2.6 5.4 4 9 4"/><path d="M3 13.5v3.5h3.5"/></svg></button>
       <button class="iconBtn" id="btnReset" title="رجّع العربية للطريق"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></button>
+      <button class="iconBtn" id="btnSound" title="الصوت" aria-label="الصوت شغال"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.6v12.8L7.2 14.5H4z"/><path d="M16 9.2a4 4 0 0 1 0 5.6"/><path d="M18.6 6.6a7.6 7.6 0 0 1 0 10.8"/></svg></button>
       <button class="iconBtn" id="btnCam" title="كاميرا"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="M15.5 11l6-3.2v8.4l-6-3.2z"/></svg></button>
     </div>
     <div id="steerZone">
@@ -273,6 +294,7 @@
       <div class="pedal gas" id="pedGas">بنزين</div>
       <div class="pedal brake" id="pedBrake">فرامل</div>
       <div class="pedal hb" id="pedHb">هاند</div>
+      <div class="pedal horn" id="pedHorn" aria-label="كلاكس"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.4v3.2a1.6 1.6 0 0 0 1.6 1.6h2.1L12 19V5L6.7 8.8H4.6A1.6 1.6 0 0 0 3 10.4z"/><path d="M15.4 8.6c1.9 1.9 1.9 5 0 6.9"/><path d="M18.6 6.2c3 3 3 8.6 0 11.6"/></svg></div>
     </div>
   </div>
 
@@ -290,6 +312,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=41"></script>
+<script type="module" src="./src/main.js?v=49"></script>
 </body>
 </html>
