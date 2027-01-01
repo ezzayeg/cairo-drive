@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=32';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=33';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=7';
 import { loadCar } from './carmodel.js?v=1';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';
@@ -255,10 +255,34 @@ function cycleCamera(){ camMode=(camMode+1)%CAM_MODES.length; toast('كامير�
 $('#btnCam').addEventListener('click', cycleCamera);
 
 let slowT = 0;
-function recoverCar(){
-  const p = world.projectToRoad(veh.pos.x, veh.pos.z);
+function laneSpotAt(i){
+  const n = world.nodes[Math.max(0, Math.min(world.nodes.length-1, i))];
   const R = ROAD_W*0.21;
-  const x = p.x - Math.cos(p.h)*R, z = p.z + Math.sin(p.h)*R;
+  return { x: n.x - Math.cos(n.h)*R, z: n.z + Math.sin(n.h)*R, h: n.h };
+}
+function clearOfTraffic(x, z){
+  const tp = world.trafficPositions || [];
+  for(let i=0;i<tp.length;i++){
+    const t = tp[i]; if(!t) continue;
+    if(Math.hypot(t.x-x, t.z-z) < 9) return false;
+  }
+  return true;
+}
+function recoverCar(){
+  const base = world.nearestIndex(veh.pos.x, veh.pos.z);
+  let spot = laneSpotAt(base);
+  // never drop the car on top of another car: walk up and down the road until a gap is found
+  if(!clearOfTraffic(spot.x, spot.z)){
+    let found = null;
+    for(let step=1; step<=12 && !found; step++){
+      for(const dir of [1,-1]){
+        const c = laneSpotAt(base + dir*step);
+        if(clearOfTraffic(c.x, c.z)){ found = c; break; }
+      }
+    }
+    spot = found || laneSpotAt(base + 14);
+  }
+  const x = spot.x, z = spot.z, p = { h: spot.h };
   veh.reset(x, z, p.h);
   veh.vLong = 0; veh.vLat = 0; veh.steer = 0; veh.collided = false;
   camPos.set(x - Math.sin(p.h)*8, 3.4, z - Math.cos(p.h)*8);
@@ -420,9 +444,20 @@ async function tryLandscape(){
       await screen.orientation.lock('landscape').catch(()=>{});
     }
   }catch(e){}
-  if(innerHeight>innerWidth) $('#rotate').classList.add('show');
+  syncRotateGate();
 }
-$('#rotateOk').addEventListener('click', ()=>$('#rotate').classList.remove('show'));
+let rotPaused = false;
+function syncRotateGate(){
+  const portrait = innerHeight > innerWidth;
+  const el = $('#rotate');
+  if(!el) return;
+  el.classList.toggle('show', portrait);
+  if(portrait && !rotPaused){ rotPaused = true; paused = true; }
+  else if(!portrait && rotPaused){ rotPaused = false; paused = false; }
+}
+addEventListener('resize', syncRotateGate);
+addEventListener('orientationchange', ()=>setTimeout(syncRotateGate, 120));
+$('#rotateOk').addEventListener('click', ()=>{ $('#rotate').classList.remove('show'); if(rotPaused){ rotPaused=false; paused=false; } });
 
 /* ---------------- start / stop ---------------- */
 function placeCarForStage(i){
@@ -460,6 +495,7 @@ function startRace(i){
   $('#cpInfo').textContent = `بوابة 1 من ${gates.length}`;
   $('#hintText').textContent='وصل للبوابات الزرقاء بالترتيب';
   buildMinimapStatic();
+  syncRotateGate();
 }
 
 /* spawn the car in the right-hand lane, not on the centre line */
@@ -481,6 +517,7 @@ function startFree(){
   $('#cpInfo').textContent='سواقة حرة — اعمل اللي انت عايزه';
   $('#hintText').textContent='سواقة حرة — من غير وقت';
   buildMinimapStatic();
+  syncRotateGate();
 }
 function endRace(finished){
   running=false;
@@ -646,7 +683,7 @@ let composer=null, bloomPass=null, gradePass=null;
   composer.setPixelRatio(DPR);
   composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.19, 0.42, 1.02);
+  bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.14, 0.40, 1.08);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   // colour grade: lens vignette, faint film grain, warm highlight rolloff, edge chromatic aberration
@@ -700,7 +737,7 @@ function frame(now){
     else if(fps>55 && DPR<Math.min(window.devicePixelRatio||1,1.8)){ DPR=Math.min(Math.min(window.devicePixelRatio||1,1.8), DPR+0.25); renderer.setPixelRatio(DPR); if(composer) composer.setPixelRatio(DPR); }
   }
 
-  if(paused){ renderScene(); return; }
+  if(paused || rotPaused){ renderScene(); return; }
 
   // ---------- input ----------
   const k = readKeys();
@@ -788,7 +825,7 @@ function frame(now){
           if(activeGate>=gates.length){ endRace(true); }
           else { paintGate(gates[activeGate],'next');
             $('#cpInfo').textContent = `بوابة ${activeGate+1} من ${gates.length}`;
-            beep(880); toast('بوابة عدت! ⏱', 700); }
+            beep(880); toast('بوابة عدت! ⏱', 1400); }
         }
       }
     }

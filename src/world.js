@@ -351,8 +351,20 @@ export function buildWorld(scene){
   const treeTrunk=new THREE.CylinderGeometry(0.26,0.34,4.0,6);
   const trunkMat=new THREE.MeshStandardMaterial({color:0x3a2a1c,roughness:.95});
   const trunkI=new THREE.InstancedMesh(treeTrunk, trunkMat, POOL*2);
-  const leafGeo=new THREE.IcosahedronGeometry(2.4,1);
-  const leafMat=new THREE.MeshStandardMaterial({color:0x235c33,roughness:.9,flatShading:true});
+  /* canopy: a few lumped spheres instead of one green ball */
+  const leafGeo=(()=>{
+    const parts=[];
+    const lumps=[[0,0.1,0,2.3],[1.35,0.7,0.5,1.55],[-1.25,0.9,-0.55,1.45],[0.45,1.5,-0.35,1.3]];
+    for(const [x,y,z,r] of lumps){
+      const gg=new THREE.IcosahedronGeometry(r,1);
+      gg.translate(x,y,z);
+      parts.push(gg);
+    }
+    const merged=mergeGeometries(parts,false);
+    merged.computeVertexNormals();
+    return merged;
+  })();
+  const leafMat=new THREE.MeshStandardMaterial({color:0x2c6b3a,roughness:.92,flatShading:true});
   const leafI=new THREE.InstancedMesh(leafGeo, leafMat, POOL*2);
 
   // ---- traffic cars: real proportions, read as a car from 20 m ----
