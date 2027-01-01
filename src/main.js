@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=36';
+import { buildWorld, STAGE_DEFS, makeGate, ROAD_W, SEG_LEN } from './world.js?v=39';
 import { createCar, Vehicle, applyVehicleToModel } from './car.js?v=7';
 import { loadCar } from './carmodel.js?v=1';
 import { EffectComposer } from '../vendor/addons/post/EffectComposer.js';

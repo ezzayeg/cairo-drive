@@ -55,6 +55,21 @@ function roadTexture(){
   // outer lane divider, dashed and slightly worn
   g.fillStyle='rgba(238,236,226,.30)';
   for(let y=60;y<H;y+=220) g.fillRect(148,y,5,96), g.fillRect(359,y,5,96);
+  // the paint is worn: scuff the markings with asphalt-coloured nicks
+  for(let i=0;i<420;i++){
+    const x=Math.random()*W, y=Math.random()*H;
+    g.fillStyle='rgba(52,56,63,'+(0.35+Math.random()*0.5)+')';
+    g.fillRect(x,y,1+Math.random()*5,1+Math.random()*7);
+  }
+  // large scale mottling so the surface is not one flat tone
+  for(let i=0;i<14;i++){
+    const x=Math.random()*W, y=Math.random()*H, rr=60+Math.random()*160;
+    const gr=g.createRadialGradient(x,y,0,x,y,rr);
+    const dark=Math.random()<0.55;
+    gr.addColorStop(0, dark?'rgba(0,0,0,0.10)':'rgba(150,150,145,0.06)');
+    gr.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=gr; g.beginPath(); g.arc(x,y,rr,0,7); g.fill();
+  }
   // ambient occlusion: the asphalt darkens where it meets the kerb
   for(const [x0,x1] of [[0,44],[W-44,W]]){
     const gr=g.createLinearGradient(x0,0,x1,0);
@@ -351,9 +366,21 @@ export function buildWorld(scene){
 
 
   // lamps + trees + parked cars
-  const lampPole=new THREE.BoxGeometry(0.20,7.4,0.20);
-  const lampMat=new THREE.MeshStandardMaterial({color:0x24282f,roughness:.6,metalness:.7});
+  const lampPole=(()=>{
+    const parts=[];
+    const pole=new THREE.CylinderGeometry(0.13,0.19,7.4,8); pole.translate(0,0,0); parts.push(pole);
+    const arm=new THREE.CylinderGeometry(0.10,0.10,1.7,6); arm.rotateZ(Math.PI/2); arm.translate(-0.8,3.55,0); parts.push(arm);
+    const head=new THREE.BoxGeometry(1.0,0.20,0.42); head.translate(-1.55,3.46,0); parts.push(head);
+    const m=mergeGeometries(parts,false); m.computeVertexNormals(); return m;
+  })();
+  const lampMat=new THREE.MeshStandardMaterial({color:0x2b3037,roughness:.55,metalness:.65});
   const lampI=new THREE.InstancedMesh(lampPole, lampMat, POOL*2);
+  // soft pool of light on the asphalt under each lamp (flat, so it never blocks the view)
+  const poolGeo=new THREE.PlaneGeometry(7.5,7.5); poolGeo.rotateX(-Math.PI/2);
+  const poolMat=new THREE.MeshBasicMaterial({map:glowTexture(), color:0xffc07a, transparent:true,
+    opacity:0.20, depthWrite:false, blending:THREE.AdditiveBlending});
+  const lampPoolI=new THREE.InstancedMesh(poolGeo, poolMat, POOL*2);
+  lampPoolI.frustumCulled=false; lampPoolI.renderOrder=2;
   const treeTrunk=new THREE.CylinderGeometry(0.26,0.34,4.0,6);
   const trunkMat=new THREE.MeshStandardMaterial({color:0x3a2a1c,roughness:.95});
   const trunkI=new THREE.InstancedMesh(treeTrunk, trunkMat, POOL*2);
@@ -433,14 +460,14 @@ export function buildWorld(scene){
 
   roadI.receiveShadow = true; kerbI.receiveShadow = true;
   bldMeshes.forEach(m=>{ m.castShadow = true; m.receiveShadow = true; });
-  group.add(roadI,kerbI,roofI,lampI,trunkI,leafI,pBodyI,pCabI,...bldMeshes);
+  group.add(roadI,kerbI,roofI,lampI,lampPoolI,trunkI,leafI,pBodyI,pCabI,...bldMeshes);
 
   // lamp glow points
   const glowGeo=new THREE.BufferGeometry();
   glowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(POOL*2*3),3));
   const glowPts=new THREE.Points(glowGeo, new THREE.PointsMaterial({
-    map:glowTexture(), size:8, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
-    color:0xffd39a, opacity:.8, sizeAttenuation:true
+    map:glowTexture(), size:3.2, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    color:0xffd39a, opacity:.55, sizeAttenuation:true
   }));
   glowPts.frustumCulled=false; group.add(glowPts);
 
@@ -792,8 +819,12 @@ export function buildWorld(scene){
       if(s%2===0){
         const side=(Math.floor(ni/2)%2===0)?1:-1;
         const lx=mx+nx*side*(ROAD_W/2+0.7), lz=mz+nz*side*(ROAD_W/2+0.7);
-        if(li<POOL*2){ segMatrix(li,_m,lx,3.9,lz,ry,1,1,1); lampI.setMatrixAt(li++,_m); }
-        if(gi<POOL*2){ colPos.setXYZ(gi, lx, 7.6, lz); gi++; }
+        if(li<POOL*2){
+          segMatrix(li,_m,lx,3.9,lz,ry,1,1,1); lampI.setMatrixAt(li,_m);
+          segMatrix(li,_m,lx-0.9*side*Math.cos(ry),0.07,lz+0.9*side*Math.sin(ry),0,1,1,1);
+          lampPoolI.setMatrixAt(li++,_m);
+        }
+        if(gi<POOL*2){ colPos.setXYZ(gi, lx, 7.4, lz); gi++; }
       }
       // trees
       if(s%3===1){
@@ -802,7 +833,12 @@ export function buildWorld(scene){
         if(ti<POOL*2){
           segMatrix(ti,_m,tx,2.2,tz,ry,1,1,1); trunkI.setMatrixAt(ti++,_m);
           const sc=0.85+hash2(ni,41)*0.5;
-          segMatrix(ti,_m,tx,5.2,tz,ry,sc,sc*1.15,sc); leafI.setMatrixAt(ti++,_m);
+          segMatrix(ti,_m,tx,5.2,tz,ry,sc,sc*1.15,sc); leafI.setMatrixAt(ti,_m);
+          _c.setHex(hash2(ni,43)>0.5?0x2f6f3c:0x265c33); leafI.setColorAt(ti++,_c);
+          if(ti<POOL*2){
+            segMatrix(ti,_m,tx+0.55,6.5,tz-0.45,ry,sc*0.60,sc*0.58,sc*0.60); leafI.setMatrixAt(ti,_m);
+            _c.setHex(0x357a44); leafI.setColorAt(ti++,_c);
+          }
         }
       }
       // parked car
@@ -826,7 +862,7 @@ export function buildWorld(scene){
       }
     }
     // hide unused instances far away
-    for(let i=li;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), lampI.setMatrixAt(i,_m);
+    for(let i=li;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), lampI.setMatrixAt(i,_m), lampPoolI.setMatrixAt(i,_m);
     for(let i=ti;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), trunkI.setMatrixAt(i,_m), leafI.setMatrixAt(i,_m);
     for(let i=pi;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), pBodyI.setMatrixAt(i,_m), pCabI.setMatrixAt(i,_m);
     for(let i=ri;i<POOL*4;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), roofI.setMatrixAt(i,_m);
@@ -837,9 +873,9 @@ export function buildWorld(scene){
     roadI.instanceMatrix.needsUpdate=true;
     kerbI.instanceMatrix.needsUpdate=true;
     roofI.instanceMatrix.needsUpdate=true;
-    lampI.instanceMatrix.needsUpdate=true;
+    lampI.instanceMatrix.needsUpdate=true; lampPoolI.instanceMatrix.needsUpdate=true;
     trunkI.instanceMatrix.needsUpdate=true;
-    leafI.instanceMatrix.needsUpdate=true;
+    leafI.instanceMatrix.needsUpdate=true; if(leafI.instanceColor) leafI.instanceColor.needsUpdate=true;
     pBodyI.instanceMatrix.needsUpdate=true;
     pCabI.instanceMatrix.needsUpdate=true;
     if(pBodyI.instanceColor) pBodyI.instanceColor.needsUpdate=true;
