@@ -361,8 +361,8 @@ export function buildWorld(scene){
     bldVariant.push({kind:v.kind});
   });
   // rooftop clutter + setbacks share one instanced box
-  const roofMat=new THREE.MeshStandardMaterial({color:0x2a2d34,roughness:.9});
-  const roofI=new THREE.InstancedMesh(boxGeo, roofMat, POOL*4);
+  const roofMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9});
+  const roofI=new THREE.InstancedMesh(boxGeo, roofMat, POOL*12);
 
 
   // lamps + trees + parked cars
@@ -715,6 +715,7 @@ export function buildWorld(scene){
     }
     let bi=0, ri=0, li=0, ti=0, pi=0, ki=0, gi=0, si=0, qi=0, wi=0;
     const bcount=new Array(VAR.length*2).fill(0);
+    const ROOFCAP=POOL*12;
     const colPos=glowGeo.attributes.position;
 
     for(let s=0;s<POOL;s++){
@@ -740,40 +741,78 @@ export function buildWorld(scene){
       // buildings, two per side
       for(const side of [-1,1]){
         for(let k=0;k<2;k++){
-          const rv=hash2(ni*11+ (side>0?5:0) +k*3, 7);
-          const vi=Math.floor(rv*VAR.length)%VAR.length;
+          const hk=ni*11+(side>0?5:0)+k*3;
+          const vi=Math.floor(hash2(hk,7)*VAR.length)%VAR.length;
           const v=VAR[vi];
           const jitter=0.78+hash2(ni*13+k,3)*0.42;
           const jitterH=0.55+hash2(ni*17+k*5,19)*1.15;   // wide height spread so the skyline steps
           const bw=v.w*jitter, bh=v.h*jitterH, bd=v.d*jitter;
-          const along=(k===0? -SEG_LEN*0.26 : SEG_LEN*0.24) + (hash2(ni+k,9)-0.5)*3;
-          const off=ROAD_W/2 + 5.5 + bd/2 + hash2(ni+k,11)*4.0;
-          const bx=mx + Math.sin(ry)*along + nx*side*off;
-          const bz=mz + Math.cos(ry)*along + nz*side*off;
-          segMatrix(bi,_m,bx,bh/2+0.3,bz,ry,bw,bh,bd);
           const vsel = hash2(ni*31+k*7+ (side>0?13:0), 23) < 0.5 ? 0 : 1;   // two façade variants per kind
           const mi = vi*2+vsel;
-          const slot=bcount[mi]++;
-          if(slot<POOL){
-            bldMeshes[mi].setMatrixAt(slot,_m);
-            _c.setHex(v.tint).offsetHSL(0,0,(hash2(ni+k,21)-0.5)*0.14);
-            bldMeshes[mi].setColorAt(slot,_c);
-          }
-          bi++;
+          const tint = v.tint;
 
-          // collider
-          colliders.push({x:bx,z:bz,hx:bw/2,hz:bd/2,ry});
-
-          // roof cornice: a slim slab capping the building
-          if(ri<POOL*4){
-            segMatrix(ri++,_m, bx, bh+0.34, bz, ry, bw*1.05, 0.5, bd*1.05);
-            roofI.setMatrixAt(ri-1,_m);
+          /* ---- massing template: 0 plain block, 1 podium + tower, 2 stepped tower, 3 wide low slab ---- */
+          const tpl = Math.floor(hash2(hk,53)*4);
+          let podH=0, podW=0, podD=0, mainH=bh, mainW=bw, mainD=bd, mainY=bh/2+0.3;
+          let tierH=0, tierW=0, tierD=0;
+          if(tpl===1){
+            podH=Math.min(10, Math.max(4.5, bh*0.16)); podW=bw*1.34; podD=bd*1.28;
+            mainH=Math.max(6, bh-podH); mainY=podH+mainH/2+0.3;
+          } else if(tpl===2 && bh>40){
+            tierH=bh*0.28; mainH=bh-tierH; mainY=mainH/2+0.3; tierW=bw*0.70; tierD=bd*0.72;
+          } else if(tpl===3){
+            mainW=bw*1.30; mainD=bd*0.82; mainH=bh*0.66; mainY=mainH/2+0.3;
           }
-          // setback / rooftop box
-          if(ri<POOL*4){
-            const rw=bw*(0.35+hash2(ni+k,31)*0.25), rh=2.5+hash2(ni+k,33)*4;
-            segMatrix(ri,_m,bx+(hash2(ni+k,35)-0.5)*2, bh+0.3+rh/2, bz+(hash2(ni+k,37)-0.5)*2, ry, rw, rh, rw*0.9);
-            roofI.setMatrixAt(ri++,_m);
+          // the widest mass sets the lateral half-extent, so nothing overhangs the pavement
+          const halfW=Math.max(bw,podW,mainW)/2;
+          const along=(k===0? -SEG_LEN*0.26 : SEG_LEN*0.24) + (hash2(ni+k,9)-0.5)*3;
+          const off=ROAD_W/2 + 5.5 + halfW + hash2(ni+k,11)*3.0;
+          const bx=mx + Math.sin(ry)*along + nx*side*off;
+          const bz=mz + Math.cos(ry)*along + nz*side*off;
+          const putBox=(X,Y,Z,SX,SY,SZ,shade)=>{
+            segMatrix(bi,_m,X,Y,Z,ry,SX,SY,SZ);
+            const slot=bcount[mi]++;
+            if(slot<POOL){
+              bldMeshes[mi].setMatrixAt(slot,_m);
+              _c.setHex(tint).offsetHSL(0,0,shade);
+              bldMeshes[mi].setColorAt(slot,_c);
+            }
+            bi++;
+          };
+          putBox(bx,mainY,bz,mainW,mainH,mainD,(hash2(ni+k,21)-0.5)*0.14);
+          if(podH>0) putBox(bx,podH/2+0.3,bz,podW,podH,podD,-0.04);
+          if(tierH>0) putBox(bx,mainH+0.3+tierH/2,bz,tierW,tierH,tierD,0.03);
+
+          // collider covers the widest footprint
+          colliders.push({x:bx,z:bz,hx:halfW,hz:Math.max(bd,podD,mainD)/2,ry});
+
+          const topY=mainH+0.3+tierH;
+          const topW=tierH>0?tierW:mainW, topD=tierH>0?tierD:mainD;
+          const putRoof=(X,Y,Z,SX,SY,SZ,col)=>{
+            if(ri>=ROOFCAP) return;
+            segMatrix(ri,_m,X,Y,Z,ry,SX,SY,SZ);
+            roofI.setMatrixAt(ri,_m);
+            _c.setHex(col); roofI.setColorAt(ri,_c);
+            ri++;
+          };
+          // parapet slab capping the roof
+          putRoof(bx,topY+0.26,bz, topW*1.06,0.52,topD*1.06, 0x3a3f47);
+          // rooftop clutter: water tanks, plant rooms, stair bulkheads, masts
+          const dh=hash2(hk,61);
+          if(dh<0.42){
+            const tw=1.5+hash2(hk,63)*0.9;
+            putRoof(bx+(hash2(hk,65)-0.5)*topW*0.42, topY+0.52+tw*0.75, bz+(hash2(hk,67)-0.5)*topD*0.42, tw,tw*1.5,tw, 0x9fa6ad);
+            if(hash2(hk,69)>0.5) putRoof(bx+(hash2(hk,71)-0.5)*topW*0.5, topY+0.52+0.9, bz+(hash2(hk,73)-0.5)*topD*0.5, tw*0.9,1.8,tw*0.9, 0x8d949b);
+          } else if(dh<0.68){
+            for(let a=0;a<2;a++){
+              const aw=1.3+hash2(hk+a,75)*1.6, ah=1.1+hash2(hk+a,77)*1.4;
+              putRoof(bx+(hash2(hk+a,79)-0.5)*topW*0.55, topY+0.52+ah/2, bz+(hash2(hk+a,81)-0.5)*topD*0.55, aw,ah,aw*0.8, 0x5d646c);
+            }
+          } else if(dh<0.88){
+            putRoof(bx+(hash2(hk,83)-0.5)*topW*0.3, topY+0.52+1.6, bz+(hash2(hk,85)-0.5)*topD*0.3, 3.2,3.2,3.0, 0x4a5058);
+            putRoof(bx, topY+0.52+6.4, bz, 0.22,9,0.22, 0x2b2f36);
+          } else {
+            putRoof(bx, topY+0.52+2.2, bz, topW*0.5,4.4,topD*0.5, 0x3c424a);
           }
         }
       }
@@ -865,14 +904,14 @@ export function buildWorld(scene){
     for(let i=li;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), lampI.setMatrixAt(i,_m), lampPoolI.setMatrixAt(i,_m);
     for(let i=ti;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), trunkI.setMatrixAt(i,_m), leafI.setMatrixAt(i,_m);
     for(let i=pi;i<POOL*2;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), pBodyI.setMatrixAt(i,_m), pCabI.setMatrixAt(i,_m);
-    for(let i=ri;i<POOL*4;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), roofI.setMatrixAt(i,_m);
+    for(let i=ri;i<POOL*12;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), roofI.setMatrixAt(i,_m);
     for(let i=gi;i<POOL*2;i++) colPos.setXYZ(i,0,-9999,0);
     for(let i=si;i<POOL*6;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), stripeI.setMatrixAt(i,_m);
     for(let i=qi;i<POOL*4;i++) segMatrix(i,_m,0,-9999,0,0,0.001,0.001,0.001), propI.setMatrixAt(i,_m);
 
     roadI.instanceMatrix.needsUpdate=true;
     kerbI.instanceMatrix.needsUpdate=true;
-    roofI.instanceMatrix.needsUpdate=true;
+    roofI.instanceMatrix.needsUpdate=true; if(roofI.instanceColor) roofI.instanceColor.needsUpdate=true;
     lampI.instanceMatrix.needsUpdate=true; lampPoolI.instanceMatrix.needsUpdate=true;
     trunkI.instanceMatrix.needsUpdate=true;
     leafI.instanceMatrix.needsUpdate=true; if(leafI.instanceColor) leafI.instanceColor.needsUpdate=true;
